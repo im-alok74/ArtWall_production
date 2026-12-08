@@ -124,7 +124,7 @@ bound to the contract they were signed for.
 
 1. On staging, complete a test checkout through delivery and release the escrow
    (admin release, or the buyer confirms receipt).
-2. Check the queue: `select kind, status, attempts, last_error, tx_hash from chain_outbox order by created_at;`
+2. Check the queue on the Chain writes page (Physical Wall admin console > Blockchain Admin > Chain writes; needs the `blockchain_admin` role), or with SQL: `select kind, status, attempts, last_error, tx_hash from chain_outbox order by created_at;`
    - two rows per order item: `artwork_register`, `settlement`, both `pending`.
 3. Trigger the worker instead of waiting 5 minutes:
    `curl -H "Authorization: Bearer $CRON_SECRET" https://<staging>/api/cron/chain-outbox`
@@ -167,7 +167,7 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 
 - The KMS signer is unit tested and sends real transactions through a local node with a KMS-shaped signer, but it has not been run against a real AWS KMS key.
 - The indexer reads a fixed 3-block depth and does not detect a deeper reorg; fine on Base, revisit before mainnet.
-- No Blockchain Admin console (queue view, retry, pause button).
+- The Chain writes page (Blockchain Admin console) shows the queue, the indexer block and wiring, and can retry a dead write. It cannot pause the pipeline (that is still the `CHAIN_OUTBOX_ENABLED` setting) and has not been looked at in a browser.
 - Settlement is primary-sale only, with `wallOwnerBps` = 0 (decided 2026-12-09: wall owners earn
   the booking fee only at launch; no sales share; resale deferred). Reasons: marketplace orders
   carry no wall attribution (`order_items` has no slot), the venue share rate is still the

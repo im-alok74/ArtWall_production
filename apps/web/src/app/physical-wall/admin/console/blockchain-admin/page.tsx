@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
 
 const BASE = "/physical-wall/admin/console/blockchain-admin";
 const LINKS = [
+  { href: `${BASE}/chain`, label: "Chain writes", note: "Queue health, indexer position, and Retry for dead writes." },
   { href: `${BASE}/ipfs`, label: "IPFS pins & mint state", note: "Recorded CIDs and mint health per certificate." },
   { href: `${BASE}/nfc`, label: "NFC & QR tags", note: "Binding lifecycle and scan counters." },
   { href: `${BASE}/escrow`, label: "Escrow", note: "Wall-booking holds only; no artwork-sale escrow exists yet." },
@@ -90,7 +91,7 @@ export default async function BlockchainAdminConsolePage() {
       </div>
 
       <div>
-        <p className="text-label text-ink-muted tracking-wider uppercase">Read-only views</p>
+        <p className="text-label text-ink-muted tracking-wider uppercase">Views</p>
         <ul className="mt-3 grid gap-3 sm:grid-cols-2">
           {LINKS.map((l) => (
             <li key={l.href} className="border-hairline rounded-md border p-4">
