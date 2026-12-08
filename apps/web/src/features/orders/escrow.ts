@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PoolClient } from "pg";
 
+import { enqueueSaleChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 import { splitRelease } from "@/features/orders/money";
 import { transitionSellerOrder, lockSellerOrder } from "@/features/orders/transitions";
 import { newId, PreconditionError } from "@/features/physical-wall/actions/shared";
@@ -203,6 +204,8 @@ export async function releaseSellerOrderEscrow(
     }
   }
   await client.query(`update escrow_holds set status = 'released' where id = $1`, [hold.id]);
+  // Chain record of the settlement (no-op unless CHAIN_OUTBOX_ENABLED=true); same transaction as the release.
+  await enqueueSaleChainWrites(client, sellerOrderId);
   await transitionSellerOrder(client, sellerOrderId, "completed", {
     actor: actor.kind,
     actorId: actor.id,
