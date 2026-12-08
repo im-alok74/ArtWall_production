@@ -52,6 +52,12 @@ export const JOBS = [
     note: "Commits the pending certificate merkle root and submits it on-chain.",
   },
   {
+    name: "chain-outbox",
+    path: "/api/cron/chain-outbox",
+    schedule: "*/5 * * * *",
+    note: "Drains chain_outbox: submits queued on-chain writes, confirms them, retries with backoff.",
+  },
+  {
     name: "reconcile-mints",
     path: "/api/blockchain/cron/reconcile-mints",
     schedule: "45 1 * * *",
