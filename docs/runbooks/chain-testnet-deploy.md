@@ -168,13 +168,15 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 - The KMS signer is unit tested and sends real transactions through a local node with a KMS-shaped signer, but it has not been run against a real AWS KMS key.
 - The indexer reads a fixed 3-block depth and does not detect a deeper reorg; fine on Base, revisit before mainnet.
 - No Blockchain Admin console (queue view, retry, pause button).
-- Settlement is primary-sale only; wall share, secondary sales and buyer ownership
-  transfer are not wired. The outbox store and the indexer ran against a real
-  Postgres and the real contracts on Anvil (`indexer.db.test.ts`); the escrow release
-  path that enqueues the writes is covered by `checkout.db.test.ts` (flag on queues
-  two rows, flag off queues none) on a throwaway Postgres.
-- Slither/Aderyn/Echidna, the formal OZ upgrade-layout check and a gas report are
-  not done. No external audit.
+- Settlement is primary-sale only, with `wallOwnerBps` = 0 (decided 2026-12-09: wall owners earn
+  the booking fee only at launch; no sales share; resale deferred). Reasons: marketplace orders
+  carry no wall attribution (`order_items` has no slot), the venue share rate is still the
+  placeholder `cpol_venue_rev_v1` = 2000 bps ("confirm before launch"), a scan cannot attribute a
+  buyer (migration 0095 removed visitor data), and the app has no resale listing flow. Before
+  enabling a wall share: a fee line in checkout, a venue payout, then `wallOwnerBps` on chain.
+  Buyer ownership transfer is not wired either.
+- Slither, a 10,000-call Echidna run, a manual upgrade-layout diff and a gas table are in
+  `contracts/SLITHER.md`. Aderyn, the 100,000-call Echidna run and an external audit are not done.
 - This runbook has not been executed against Base Sepolia. The commands match
   what ran on a local Anvil node; the testnet-specific parts (explorer
   verification, Safe, faucet) are untested.
