@@ -8,7 +8,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/index";
 import { artTags, artTagScans, artworks, artistProfiles, provenanceEvents } from "@/lib/db/schema";
-import { clientIp, limitRequest } from "@/lib/rate-limit";
+import { limitRequest } from "@/lib/rate-limit";
 import {
   attempt,
   parseInput,
@@ -304,12 +304,9 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
     h
   );
   if (fresh.ok) {
-    await db.insert(artTagScans).values({
-      id: newId("tscan"),
-      tagId: tag.id,
-      ipAddress: clientIp(h),
-      userAgent: h.get("user-agent")?.slice(0, 512) ?? null,
-    });
+    // No IP or user agent is kept: a scan row is only "this tag was verified at
+    // this time". The rate limit above still keys off the request headers.
+    await db.insert(artTagScans).values({ id: newId("tscan"), tagId: tag.id });
     await db
       .update(artTags)
       .set({ scanCount: sql`scan_count + 1` })

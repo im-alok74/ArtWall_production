@@ -1,5 +1,6 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { createCipheriv } from "node:crypto";
+import { headers } from "next/headers";
 
 import { makeUser, makeProfile, makeArtwork, purgeTestData, q, tid } from "@/test/fixtures";
 import { resolveTagScan } from "@/features/art-tags/actions";
@@ -86,6 +87,36 @@ describe("resolveTagScan", () => {
     if (result.status === "verified") {
       expect(result.artwork?.id).toBe(artworkId);
     }
+  });
+
+  it("counts a verified scan without keeping the visitor's IP or user agent", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { published: true });
+    const artworkId = await makeArtwork(artist.id, { isPublic: true });
+    const tagId = tid("tag");
+    const uidHex = "04a1b2c3d4e5f7";
+    const uid = Buffer.from(uidHex, "hex");
+    const keyReference = await getKmsClient().provisionKeyReference(uid);
+    await q(
+      `insert into art_tags (id, tag_type, tag_uid, artwork_id, key_reference, binding_status, bound_at)
+       values ($1, 'nfc', $2, $3, $4, 'bound', now())`,
+      [tagId, uidHex, artworkId, keyReference],
+    );
+
+    vi.mocked(headers).mockImplementationOnce(
+      async () => new Headers({ "x-forwarded-for": "203.0.113.9", "user-agent": "ScanTest/1.0" }),
+    );
+    const sun = await buildRealSun(keyReference, uid, 1);
+    const result = await resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac });
+    expect(result.status).toBe("verified");
+
+    const scans = await q<{ ip_address: string | null; user_agent: string | null }>(
+      `select ip_address, user_agent from art_tag_scans where tag_id = $1`,
+      [tagId],
+    );
+    expect(scans).toEqual([{ ip_address: null, user_agent: null }]);
+    const [tag] = await q<{ scan_count: number }>(`select scan_count from art_tags where id = $1`, [tagId]);
+    expect(tag.scan_count).toBe(1);
   });
 
   it("rejects a tampered CMAC as unverified, not as a successful scan", async () => {
