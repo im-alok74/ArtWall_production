@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   return runCron("chain-outbox", request, async () => {
     const cfg = outboxChainConfig();
     if (!cfg) return { processed: 0, skipped: "chain not configured" };
-    const r = await runOutbox(pgOutboxStore(), viemOutboxChain(cfg), new Date());
+    const r = await runOutbox(pgOutboxStore(), await viemOutboxChain(cfg), new Date());
     return { processed: r.submitted + r.confirmed, ...r };
   });
 }

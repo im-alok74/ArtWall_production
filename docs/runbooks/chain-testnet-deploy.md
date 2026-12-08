@@ -35,8 +35,17 @@ Create five distinct addresses. Never reuse one across roles, never commit keys.
 | `ANCHOR_ADDRESS` | Daily Merkle-root cron | Holds `ANCHOR_ROLE` only. |
 | `MINT_SIGNER_ADDRESS` | `ArtwallCOA` voucher signer | Can be the existing signer. |
 
-Today the operator key is an env var (the KMS signer is not built; see "Known
-gaps"). That is acceptable on testnet only.
+The operator can be a raw key (testnet only) or an AWS KMS key (required on mainnet;
+the worker refuses a raw key on chain 8453). KMS setup, once:
+
+1. Create a KMS key in `ap-south-1`: key spec **ECC_SECG_P256K1**, usage **Sign and verify**.
+2. Give the web runtime's IAM role only `kms:Sign` and `kms:GetPublicKey` on that key.
+3. Set `CHAIN_OPERATOR_KMS_KEY_ID` (key id or ARN) and `AWS_REGION` in the web env, with the
+   usual AWS credentials for that role. When it is set it wins over `CHAIN_OPERATOR_PRIVATE_KEY`.
+4. The operator address is derived from the key: `aws kms get-public-key` returns a DER public key;
+   take its last 64 bytes (X||Y), keccak256 them, keep the last 20 bytes. The app derives it the
+   same way (`addressFromSpki`). Put that address in `OPERATOR_ADDRESS` **before** the deploy so it
+   gets the role; the worker fails with a "does not recover" error if the key is the wrong spec.
 
 ## 2. Dry run (no broadcast)
 
@@ -101,7 +110,8 @@ Then discard `DEPLOYER_PRIVATE_KEY`.
 | `BASE_SEPOLIA_RPC_URL` | your provider URL |
 | `ARTWORK_REGISTRY_ADDRESS` | from `84532.json` |
 | `REVENUE_DISTRIBUTOR_ADDRESS` | from `84532.json` |
-| `CHAIN_OPERATOR_PRIVATE_KEY` | the operator key (testnet only) |
+| `CHAIN_OPERATOR_KMS_KEY_ID` | the KMS key (preferred; see step 1) |
+| `CHAIN_OPERATOR_PRIVATE_KEY` | raw operator key, testnet only; ignored when the KMS key id is set |
 | `CHAIN_INDEX_START_BLOCK` | block number of the deploy (the indexer starts here; get it from the `DeployAll` receipt) |
 | `CHAIN_OUTBOX_ENABLED` | `true` (last, after everything above) |
 | `CHAIN_DEFAULT_ROYALTY_BPS` | optional, default `400` |
@@ -148,14 +158,14 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 
 | Situation | Action |
 |---|---|
-| Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_PRIVATE_KEY`). |
+| Stop new chain writes now | Set `CHAIN_OUTBOX_ENABLED=false` (rows already queued stay; the worker keeps draining them unless you also unset `CHAIN_OPERATOR_KMS_KEY_ID` / `CHAIN_OPERATOR_PRIVATE_KEY`). |
 | Stop everything on chain | Pauser (the Safe) calls `pause()` on each proxy. All Phase 1 writes revert while paused. |
 | Bad contract logic | Schedule an upgrade (`scheduleUpgrade`), wait the 2-day timelock, `upgradeToAndCall`. On testnet it is usually faster to redeploy and update the addresses. |
-| Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`. |
+| Leaked operator key | Safe revokes `OPERATOR_ROLE` on every proxy and grants it to a new address; rotate `CHAIN_OPERATOR_PRIVATE_KEY`, or for KMS disable the key and create a new one. |
 
 ## Known gaps (do not treat as mainnet-ready)
 
-- Operator key is an environment variable; the KMS signer (D-6) is not built.
+- The KMS signer is unit tested and sends real transactions through a local node with a KMS-shaped signer, but it has not been run against a real AWS KMS key.
 - The indexer reads a fixed 3-block depth and does not detect a deeper reorg; fine on Base, revisit before mainnet.
 - No Blockchain Admin console (queue view, retry, pause button).
 - Settlement is primary-sale only; wall share, secondary sales and buyer ownership

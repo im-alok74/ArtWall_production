@@ -58,7 +58,7 @@ describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
     for (const w of writes) await enqueueChainWrite(query, w);
 
     // Drive the outbox to confirmation (anvil mines on demand beyond automine).
-    const chain = viemOutboxChain(cfg!);
+    const chain = await viemOutboxChain(cfg!);
     for (let i = 0; i < 4; i++) {
       // `now` jumps past any retry backoff; the sleep outlasts viem's 4s block-number cache.
       await runOutbox(pgOutboxStore(), chain, new Date(Date.now() + i * 10 * 60_000));

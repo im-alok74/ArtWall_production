@@ -2,34 +2,48 @@ import "server-only";
 
 import { createWalletClient, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import type { LocalAccount } from "viem";
 import { TransactionReceiptNotFoundError } from "viem";
 
 import { chainFor, publicClientFor, resilientTransport, DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
 import { AlreadyAppliedError, type OutboxChain } from "@/features/blockchain/outbox-core";
 import { isAlreadyApplied, prepareCall, type ContractAddresses } from "@/features/blockchain/outbox-calls";
+import { kmsAccount } from "@/features/blockchain/kms-signer";
+import { awsKmsSigner } from "@/features/blockchain/kms-signer-aws";
+
+export type OperatorSigner = { kind: "kms"; keyId: string } | { kind: "key"; privateKey: Hex };
 
 /**
  * Env:
  *   ARTWORK_REGISTRY_ADDRESS, REVENUE_DISTRIBUTOR_ADDRESS  (from deployments/<chainid>.json)
- *   CHAIN_OPERATOR_PRIVATE_KEY   the gateway key holding OPERATOR_ROLE on both contracts
+ *   CHAIN_OPERATOR_KMS_KEY_ID    AWS KMS key (ECC_SECG_P256K1) holding the operator role; preferred.
+ *   CHAIN_OPERATOR_PRIVATE_KEY   raw key, testnet only; ignored when the KMS key id is set.
  *
- * ponytail: the operator key is an env var, the same trust boundary the mint signer
- * uses today. The KMS signer (Phase 0 D-6) replaces `account` here; nothing else changes.
+ * The raw-key path is the same trust boundary the mint signer uses today and is refused on
+ * Base mainnet (see operatorAccount): a mainnet operator must be KMS-held (Phase 0 D-6).
  */
-export function outboxChainConfig(): { addresses: ContractAddresses; privateKey: Hex } | null {
+export function outboxChainConfig(): { addresses: ContractAddresses; signer: OperatorSigner } | null {
   const artworkRegistry = process.env.ARTWORK_REGISTRY_ADDRESS as Address | undefined;
   const revenueDistributor = process.env.REVENUE_DISTRIBUTOR_ADDRESS as Address | undefined;
+  if (!artworkRegistry || !revenueDistributor) return null;
+  const keyId = process.env.CHAIN_OPERATOR_KMS_KEY_ID;
   const privateKey = process.env.CHAIN_OPERATOR_PRIVATE_KEY as Hex | undefined;
-  if (!artworkRegistry || !revenueDistributor || !privateKey) return null;
-  return { addresses: { artworkRegistry, revenueDistributor }, privateKey };
+  const signer: OperatorSigner | null = keyId ? { kind: "kms", keyId } : privateKey ? { kind: "key", privateKey } : null;
+  return signer ? { addresses: { artworkRegistry, revenueDistributor }, signer } : null;
 }
 
-export function viemOutboxChain(
-  cfg: { addresses: ContractAddresses; privateKey: Hex },
+export async function operatorAccount(signer: OperatorSigner, chainId: number = DEFAULT_CHAIN_ID): Promise<LocalAccount> {
+  if (signer.kind === "kms") return kmsAccount(awsKmsSigner(signer.keyId));
+  if (chainId === 8453) throw new Error("Base mainnet requires CHAIN_OPERATOR_KMS_KEY_ID; a raw operator key is not allowed there");
+  return privateKeyToAccount(signer.privateKey);
+}
+
+export async function viemOutboxChain(
+  cfg: { addresses: ContractAddresses; signer: OperatorSigner },
   chainId: number = DEFAULT_CHAIN_ID,
-): OutboxChain {
+): Promise<OutboxChain> {
   const publicClient = publicClientFor(chainId);
-  const account = privateKeyToAccount(cfg.privateKey);
+  const account = await operatorAccount(cfg.signer, chainId);
   const wallet = createWalletClient({ account, chain: chainFor(chainId), transport: resilientTransport(chainId) });
 
   return {
