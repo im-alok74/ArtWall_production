@@ -171,7 +171,8 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
 - Settlement is primary-sale only; wall share, secondary sales and buyer ownership
   transfer are not wired. The outbox store and the indexer ran against a real
   Postgres and the real contracts on Anvil (`indexer.db.test.ts`); the escrow release
-  path that enqueues the writes has not been run against a database.
+  path that enqueues the writes is covered by `checkout.db.test.ts` (flag on queues
+  two rows, flag off queues none) on a throwaway Postgres.
 - Slither/Aderyn/Echidna, the formal OZ upgrade-layout check and a gas report are
   not done. No external audit.
 - This runbook has not been executed against Base Sepolia. The commands match
