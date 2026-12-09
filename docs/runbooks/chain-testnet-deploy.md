@@ -176,9 +176,10 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
   enabling a wall share: a fee line in checkout, a venue payout, then `wallOwnerBps` on chain.
   Buyer ownership transfer is wired for buyers with a linked wallet only (`ownership_transfer`
   outbox kind, queued with the sale; key `transfer:<orderItemId>`). A buyer without one leaves the
-  artwork with the artist's pseudonym owner. The only wallet-link route today is the artist one
-  (`artist_profiles.wallet_address`), so a plain buyer has no way to link yet, and a transfer has no
-  on-chain "already applied" revert, so it relies on the idempotency key alone. Run end to end on a
+  artwork with the artist's pseudonym owner. Any signed-in user can link a wallet through the
+  wallet-link route (stored in `"user".wallet_address`, migration 0097; an artist's profile keeps its
+  copy). There is no buyer-facing screen for it yet, only the API and the artist panel. A transfer has
+  no on-chain "already applied" revert, so it relies on the idempotency key alone. Run end to end on a
   local Anvil with the real contracts (register, transfer, settle, then indexed as `transferred`).
 - Slither, a 10,000-call Echidna run, a manual upgrade-layout diff and a gas table are in
   `contracts/SLITHER.md`. Aderyn, the 100,000-call Echidna run and an external audit are not done.

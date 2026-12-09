@@ -100,7 +100,7 @@ export async function exportUserData(userId: string) {
     artworks, certificates, exhibitions, identityDocs, ugc, waitlist, wallWaitlist, surveys, notifications,
   ] = await Promise.all([
     one(`select id, name, email, role, "foundingMember", "verifiedAt", "ageDeclaredAdult", "onboardedAt",
-                "nomineeName", "nomineeContact", "createdAt" from "user" where id = $1`),
+                "nomineeName", "nomineeContact", wallet_address, "createdAt" from "user" where id = $1`),
     one(`select handle, "displayName", discipline, location, bio, website, instagram, published, wallet_address, "createdAt"
          from artist_profiles where "userId" = $1`),
     one(`select purpose, granted, notice_version, granted_at, withdrawn_at from pw_consents where user_id = $1 order by granted_at`),

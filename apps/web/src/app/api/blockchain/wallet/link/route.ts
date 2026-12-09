@@ -4,7 +4,7 @@ import { isAddress, getAddress } from "viem";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db/index";
-import { artistProfiles } from "@/lib/db/schema";
+import { artistProfiles, user as userTable } from "@/lib/db/schema";
 import { getApiUser } from "@/lib/blockchain/auth";
 import { apiError, handleRouteError, requestId } from "@/lib/blockchain/http";
 import { limitRequest, tooManyRequests } from "@/lib/rate-limit";
@@ -51,6 +51,8 @@ export async function POST(req: NextRequest) {
       return apiError("validation_failed", { reqId, details: verdict.reason });
     }
 
+    // Every user can link one (a buyer has no artist profile); an artist's profile keeps it too, for mint vouchers and royalties.
+    await db.update(userTable).set({ walletAddress, updatedAt: new Date() }).where(eq(userTable.id, user.id));
     await db
       .update(artistProfiles)
       .set({ walletAddress, updatedAt: new Date() })

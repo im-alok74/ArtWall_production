@@ -462,7 +462,7 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
 
   async function releaseOneOrder(buyerWallet?: string) {
     const { a, buyer, soA } = await paidTwoSellers();
-    if (buyerWallet) await makeProfile(buyer.id, { wallet: buyerWallet }); // the only place a wallet is proven today
+    if (buyerWallet) await q(`update "user" set wallet_address = $2 where id = $1`, [buyer.id, buyerWallet]); // a plain buyer, no artist profile
     actAs(a.user);
     await acceptOrder({ sellerOrderId: soA.id });
     await markShipped({ sellerOrderId: soA.id, courier: "Delhivery", awb: "DL123456", trackingUrl: "" });

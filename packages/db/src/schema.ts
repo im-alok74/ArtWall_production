@@ -51,6 +51,8 @@ export const user = pgTable("user", {
   onboardedAt: timestamp("onboardedAt", { withTimezone: true }),
   nomineeName: text("nomineeName"),
   nomineeContact: text("nomineeContact"),
+  /** Proven (signed challenge) wallet; where a sale hands the artwork on chain. Set only by /api/blockchain/wallet/link (0097). */
+  walletAddress: text("wallet_address"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 });

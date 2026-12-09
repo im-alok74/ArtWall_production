@@ -141,6 +141,20 @@ describe("wallet linking (BC-2.11)", () => {
     expect(rows[0]?.wallet_address).toBe(wallet.address);
   });
 
+  it("a buyer with no artist profile can link a wallet too", async () => {
+    const user = await makeUser();
+    actAs(user);
+    const challenge = createWalletLinkChallenge(user.id, wallet.address);
+    const signature = await wallet.signMessage({ message: challenge.message });
+    const res = await link(
+      jsonReq("http://t/api/blockchain/wallet/link", { walletAddress: wallet.address, nonce: challenge.nonce, expiresAt: challenge.expiresAt, signature })
+    );
+    expect(res.status).toBe(200);
+    const rows = await q<{ wallet_address: string }>(`select wallet_address from "user" where id = $1`, [user.id]);
+    expect(rows[0]?.wallet_address).toBe(wallet.address);
+    expect(await q(`select 1 from artist_profiles where "userId" = $1`, [user.id])).toHaveLength(0); // no profile invented
+  });
+
   it("refuses a signature from a DIFFERENT wallet and writes nothing", async () => {
     const user = await makeUser();
     await makeProfile(user.id);
