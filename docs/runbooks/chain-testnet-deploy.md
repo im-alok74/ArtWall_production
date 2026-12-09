@@ -178,8 +178,8 @@ its place in `chain_index_cursor`, and re-reading a block inserts nothing (uniqu
   outbox kind, queued with the sale; key `transfer:<orderItemId>`). A buyer without one leaves the
   artwork with the artist's pseudonym owner. The only wallet-link route today is the artist one
   (`artist_profiles.wallet_address`), so a plain buyer has no way to link yet, and a transfer has no
-  on-chain "already applied" revert, so it relies on the idempotency key alone. Not yet run against a
-  real node.
+  on-chain "already applied" revert, so it relies on the idempotency key alone. Run end to end on a
+  local Anvil with the real contracts (register, transfer, settle, then indexed as `transferred`).
 - Slither, a 10,000-call Echidna run, a manual upgrade-layout diff and a gas table are in
   `contracts/SLITHER.md`. Aderyn, the 100,000-call Echidna run and an external audit are not done.
 - This runbook has not been executed against Base Sepolia. The commands match

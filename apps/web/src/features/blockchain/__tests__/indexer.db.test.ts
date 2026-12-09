@@ -7,7 +7,7 @@ import { outboxChainConfig, viemOutboxChain } from "@/features/blockchain/outbox
 import { indexerConfig, viemIndexerChain } from "@/features/blockchain/indexer-chain";
 import { pgIndexerStore } from "@/features/blockchain/indexer-store";
 import { runIndexer } from "@/features/blockchain/indexer-core";
-import { buildSaleChainWrites, tokenIdFor } from "@/features/blockchain/sale-chain";
+import { buildSaleChainWrites, buildTransferWrite, tokenIdFor } from "@/features/blockchain/sale-chain";
 import { makeArtwork, makeUser, purgeTestData } from "@/test/fixtures";
 
 /**
@@ -41,7 +41,7 @@ describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
   afterAll(async () => {
     const sql = getSql();
     if (artworkId) {
-      await sql.query(`delete from chain_outbox where payload->>'artworkId' = $1 or payload->>'artworkTokenId' = $2`, [artworkId, tokenIdFor(artworkId)]);
+      await sql.query(`delete from chain_outbox where payload->>'artworkId' = $1 or payload->>'artworkTokenId' = $2 or payload->>'tokenId' = $2`, [artworkId, tokenIdFor(artworkId)]);
     }
     await purgeTestData(); // also removes the provenance rows (that table is append-only for everyone else)
   });
@@ -55,6 +55,8 @@ describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
       { orderItemId: `${artworkId}_oi`, artworkId, sellerId: "betest_seller", title: "Indexed", unitPricePaise: 1_000_00, platformFeePaise: 100_00, curatorFeePaise: 0 },
       400,
     );
+    // Registered, then handed to a buyer wallet, then settled: the transfer must apply on the real registry.
+    writes.splice(1, 0, buildTransferWrite(`${artworkId}_oi`, artworkId, "0x00000000000000000000000000000000000000d4"));
     for (const w of writes) await enqueueChainWrite(query, w);
 
     // Drive the outbox to confirmation (anvil mines on demand beyond automine).
@@ -65,16 +67,16 @@ describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
       await mine(4);
       await new Promise((res) => setTimeout(res, 4_500));
     }
-    const rows = await sql.query<{ status: string }>(`select status from chain_outbox where payload->>'artworkId' = $1 or payload->>'artworkTokenId' = $2`, [artworkId, tokenIdFor(artworkId)]);
-    expect(rows.map((r) => r.status)).toEqual(["confirmed", "confirmed"]);
+    const rows = await sql.query<{ status: string }>(`select status from chain_outbox where payload->>'artworkId' = $1 or payload->>'artworkTokenId' = $2 or payload->>'tokenId' = $2`, [artworkId, tokenIdFor(artworkId)]);
+    expect(rows.map((r) => r.status)).toEqual(["confirmed", "confirmed", "confirmed"]);
 
     const run = () => runIndexer(pgIndexerStore(), viemIndexerChain(idx!.addresses), { startBlock: idx!.startBlock, newId: () => `betest_prov_${Math.random().toString(36).slice(2)}` });
     const first = await run();
-    expect(first.inserted).toBe(2);
+    expect(first.inserted).toBe(3);
 
     const ev = await sql.query<{ event_type: string; tx_hash: string; log_index: number }>(
       `select event_type, tx_hash, log_index from provenance_events where artwork_id = $1 order by event_type`, [artworkId]);
-    expect(ev.map((e) => e.event_type)).toEqual(["registered", "settled"]);
+    expect(ev.map((e) => e.event_type)).toEqual(["registered", "settled", "transferred"]);
     expect(ev.every((e) => /^0x[0-9a-f]{64}$/.test(e.tx_hash) && Number.isInteger(e.log_index))).toBe(true);
 
     // Second run: nothing new. Third run after losing the cursor: the unique index rejects every re-read row.
@@ -82,6 +84,6 @@ describe.skipIf(!enabled)("chain indexer (local postgres + anvil)", () => {
     await sql.query(`delete from chain_index_cursor where name = 'chain'`, []);
     expect((await run()).inserted).toBe(0);
     const [{ n }] = await sql.query<{ n: number }>(`select count(*)::int as n from provenance_events where artwork_id = $1`, [artworkId]);
-    expect(n).toBe(2);
+    expect(n).toBe(3);
   }, 120_000);
 });
