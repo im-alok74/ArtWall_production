@@ -3,7 +3,7 @@ import "server-only";
 import type { PoolClient } from "pg";
 
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
-import { buildSaleChainWrites, type SaleItem } from "@/features/blockchain/sale-chain";
+import { buildSaleChainWrites, buildTransferWrite, type SaleItem } from "@/features/blockchain/sale-chain";
 
 /** Off by default: nothing is queued (and chain_outbox, migration 0090, is not touched) until this is "true". */
 export const chainOutboxEnabled = () => process.env.CHAIN_OUTBOX_ENABLED === "true";
@@ -26,6 +26,15 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
     [sellerOrderId],
   );
   const query = (text: string, params: unknown[]) => client.query(text, params).then((r) => r.rows);
+  // The buyer's linked wallet, if any (artist_profiles is the only place a wallet is proven today). No wallet = the artwork stays with the artist's pseudonym owner.
+  const { rows: w } = await client.query<{ wallet_address: string | null }>(
+    `select ap.wallet_address from seller_orders so
+       join orders o on o.id = so.order_id
+       join artist_profiles ap on ap."userId" = o.buyer_id
+      where so.id = $1`,
+    [sellerOrderId],
+  );
+  const buyerWallet = w[0]?.wallet_address ?? null;
   let n = 0;
   for (const r of rows) {
     const item: SaleItem = {
@@ -34,6 +43,10 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
     };
     for (const w of buildSaleChainWrites(item, royaltyBps)) {
       await enqueueChainWrite(query, w);
+      n++;
+    }
+    if (buyerWallet) {
+      await enqueueChainWrite(query, buildTransferWrite(r.id, r.artwork_id, buyerWallet));
       n++;
     }
   }

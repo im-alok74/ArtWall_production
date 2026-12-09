@@ -5,7 +5,7 @@ vi.mock("@/features/physical-wall/actions/shared", () => ({ newId: (p: string) =
 vi.mock("@/lib/db", () => ({ getSql: () => ({}) }));
 
 import { prepareCall } from "@/features/blockchain/outbox-calls";
-import { buildSaleChainWrites, pseudonymAddress, saleIdFor, splitBps, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
+import { buildSaleChainWrites, buildTransferWrite, pseudonymAddress, saleIdFor, splitBps, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { enqueueSaleChainWrites } from "@/features/blockchain/sale-chain-enqueue";
 
 const ITEM: SaleItem = {
@@ -70,5 +70,33 @@ describe("enqueueSaleChainWrites", () => {
     expect(inserts[0][0]).toContain("on conflict (idempotency_key)");
     expect((inserts[0][1] as string[])[2]).toBe("artwork_register");
     expect((inserts[1][1] as string[])[2]).toBe("settlement");
+  });
+
+  it("queues a transfer to the buyer's linked wallet, and nothing when the buyer has none", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    const wallet = "0x00000000000000000000000000000000000000d4";
+    const mk = (w: string | null) =>
+      vi.fn(async (text: string, params: unknown[] = []) => {
+        void params;
+        if (text.includes("from order_items")) return { rows: [row] };
+        if (text.includes("artist_profiles")) return { rows: w ? [{ wallet_address: w }] : [] };
+        return { rows: [{ id: "cob_x" }] };
+      });
+    const withWallet = mk(wallet);
+    expect(await enqueueSaleChainWrites({ query: withWallet } as never, "so_1")).toBe(3);
+    const kinds = withWallet.mock.calls.filter((c) => (c[0] as string).includes("insert into chain_outbox")).map((c) => (c[1] as string[])[2]);
+    expect(kinds).toEqual(["artwork_register", "settlement", "ownership_transfer"]);
+    expect(await enqueueSaleChainWrites({ query: mk(null) } as never, "so_1")).toBe(2);
+  });
+
+  it("transfer write is deterministic and maps to transferOwnership on the registry", () => {
+    const wallet = "0x00000000000000000000000000000000000000d4";
+    const w = buildTransferWrite("oi_1", "art_1", wallet);
+    expect(w).toEqual(buildTransferWrite("oi_1", "art_1", wallet));
+    expect(w.idempotencyKey).toBe("transfer:oi_1");
+    const c = prepareCall(w.kind, w.payload, { artworkRegistry: "0x00000000000000000000000000000000000000a1", revenueDistributor: "0x00000000000000000000000000000000000000b2" });
+    expect(c.functionName).toBe("transferOwnership");
+    expect(c.args).toEqual([BigInt(tokenIdFor("art_1")), wallet]);
+    expect(() => buildTransferWrite("oi_1", "art_1", "not-an-address")).toThrow();
   });
 });

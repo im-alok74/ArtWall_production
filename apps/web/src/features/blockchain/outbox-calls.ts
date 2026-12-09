@@ -9,6 +9,7 @@ import { z } from "zod";
 
 export const registryAbi = parseAbi([
   "function registerArtwork(uint256 tokenId, address owner, bytes32 metadataHash, bytes32 nfcTagUidHash, address royaltyReceiver, uint96 royaltyBps)",
+  "function transferOwnership(uint256 tokenId, address to)",
   "error ArtworkAlreadyExists(uint256 tokenId)",
 ]);
 
@@ -47,7 +48,12 @@ export const artworkRegisterPayload = z.object({
   royaltyBps: z.number().int().min(0).max(1000),
 });
 
-export const OUTBOX_KINDS = ["settlement", "artwork_register"] as const;
+export const ownershipTransferPayload = z.object({
+  tokenId: uint,
+  to: addr,
+});
+
+export const OUTBOX_KINDS = ["settlement", "artwork_register", "ownership_transfer"] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 
 export interface ContractAddresses {
@@ -58,7 +64,7 @@ export interface ContractAddresses {
 export type PreparedCall = {
   address: Address;
   abi: typeof registryAbi | typeof distributorAbi;
-  functionName: "registerArtwork" | "recordSettlement";
+  functionName: "registerArtwork" | "recordSettlement" | "transferOwnership";
   args: readonly unknown[];
   /** Revert names that mean "the chain already has this id" (success, not failure). */
   alreadyAppliedErrors: string[];
@@ -85,6 +91,11 @@ export function prepareCall(kind: string, payload: unknown, a: ContractAddresses
       args: [p.tokenId, p.owner as Address, p.metadataHash as Hex, p.nfcTagUidHash as Hex, p.royaltyReceiver as Address, BigInt(p.royaltyBps)],
       alreadyAppliedErrors: ["ArtworkAlreadyExists"],
     };
+  }
+  if (kind === "ownership_transfer") {
+    const p = ownershipTransferPayload.parse(payload);
+    // No "already applied" revert exists for a transfer; replays are stopped by the idempotency key (`transfer:<orderItemId>`).
+    return { address: a.artworkRegistry, abi: registryAbi, functionName: "transferOwnership", args: [p.tokenId, p.to as Address], alreadyAppliedErrors: [] };
   }
   throw new Error(`unknown outbox kind: ${kind}`);
 }

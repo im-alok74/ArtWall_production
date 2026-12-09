@@ -1,6 +1,6 @@
 import { keccak256, toBytes } from "viem";
 
-import { settlementPayload, artworkRegisterPayload } from "@/features/blockchain/outbox-calls";
+import { settlementPayload, artworkRegisterPayload, ownershipTransferPayload } from "@/features/blockchain/outbox-calls";
 
 /**
  * Deterministic on-chain ids and payloads for a marketplace sale (audit Phase 4,
@@ -47,8 +47,15 @@ export function splitBps(item: Pick<SaleItem, "unitPricePaise" | "platformFeePai
 
 export interface OutboxWrite {
   idempotencyKey: string;
-  kind: "artwork_register" | "settlement";
+  kind: "artwork_register" | "settlement" | "ownership_transfer";
   payload: unknown;
+}
+
+/** Hand the artwork to the buyer's linked wallet. Only called when the buyer has one; nobody gets a pseudonym owner here. */
+export function buildTransferWrite(orderItemId: string, artworkId: string, buyerWallet: string): OutboxWrite {
+  const payload = { tokenId: tokenIdFor(artworkId), to: buyerWallet };
+  ownershipTransferPayload.parse(payload);
+  return { idempotencyKey: `transfer:${orderItemId}`, kind: "ownership_transfer", payload };
 }
 
 /** Register the artwork (first sale) then record its settlement. Validated against the same schemas the worker uses. */
