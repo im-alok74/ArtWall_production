@@ -117,6 +117,33 @@ jobs:
         run: forge test -vvv
         working-directory: contracts
 
+      # EIP-170: every contract's runtime code must fit in 24,576 bytes or no real
+      # chain will take it. --sizes prints each one and fails if any is over.
+      - name: Contract sizes (fail over 24,576 bytes)
+        run: forge build --sizes
+        working-directory: contracts
+
+      # The real deploy script against a plain Anvil, which enforces the size limit
+      # like Base does (no --disable-code-size-limit). The key and addresses are
+      # Anvil's public default test accounts; they hold nothing outside this job.
+      - name: Deploy all contracts to a plain Anvil
+        working-directory: contracts
+        env:
+          DEPLOYER_PRIVATE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+          FINAL_ADMIN_ADDRESS: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+          OPERATOR_ADDRESS: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
+          ANCHOR_ADDRESS: "0x90F79bf6EB2c4f870365E51eF6Fd60D69CF48e1b"
+          MINT_SIGNER_ADDRESS: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65"
+        run: |
+          anvil --silent --port 8545 &
+          for i in $(seq 1 30); do cast block-number --rpc-url http://127.0.0.1:8545 >/dev/null 2>&1 && break; sleep 1; done
+          mkdir -p deployments
+          forge script script/DeployAll.s.sol --rpc-url http://127.0.0.1:8545 --broadcast -vv
+          cat deployments/31337.json
+          for c in $(jq -r '.. | strings | select(test("^0x[0-9a-fA-F]{40}$"))' deployments/31337.json); do
+            echo "$c $(cast codesize $c --rpc-url http://127.0.0.1:8545) bytes"
+          done
+
   # §118 / audit trail: Slither over the contracts on every push, failing on
   # any High finding. The full text output stays in the job log so a reviewer
   # who cannot run Foundry can read it. Triage of accepted findings lives in
