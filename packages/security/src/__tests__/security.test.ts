@@ -62,6 +62,16 @@ describe("headers", () => {
     expect(csp).not.toContain("unsafe-eval");
     expect(buildCsp({ nonce: "N", isDev: true })).toContain("'unsafe-eval'");
   });
+
+  it("adds only plain origins from extraConnect (laptop demo RPC)", () => {
+    const csp = buildCsp({ nonce: "N", extraConnect: ["http://127.0.0.1:8545", "*", "'unsafe-inline'", "https://x.test; script-src *"] });
+    expect(csp).toMatch(/connect-src [^;]*http:\/\/127\.0\.0\.1:8545/);
+    expect(csp).not.toContain("connect-src 'self' * ");
+    expect(csp).not.toMatch(/connect-src [^;]*'unsafe-inline'/);
+    expect(csp).not.toContain("script-src *");
+    expect(buildCsp({ nonce: "N" })).not.toContain("127.0.0.1");
+  });
+
   it("report-only drops style unsafe-inline", () => {
     const ro = buildCspReportOnly({ nonce: "N" });
     expect(ro).not.toContain("'unsafe-inline'");

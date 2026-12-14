@@ -24,8 +24,13 @@ export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const isDev = process.env.NODE_ENV === "development";
 
-  const cspHeader = buildCsp({ nonce, isDev });
-  const cspReportOnly = buildCspReportOnly({ nonce, isDev });
+  // The laptop demo (chain 31337) reads receipts from the local Anvil node in
+  // the browser; no deployed build sets that chain id.
+  const extraConnect =
+    process.env.NEXT_PUBLIC_DEFAULT_CHAIN_ID === "31337" ? ["http://127.0.0.1:8545", "http://localhost:8545"] : [];
+
+  const cspHeader = buildCsp({ nonce, isDev, extraConnect });
+  const cspReportOnly = buildCspReportOnly({ nonce, isDev, extraConnect });
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);

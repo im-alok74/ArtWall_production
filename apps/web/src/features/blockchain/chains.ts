@@ -21,6 +21,7 @@ const CHAIN_NAMES: Record<number, string> = {
   137: "Polygon",
   8453: "Base",
   84532: "Base Sepolia (testnet)",
+  31337: "Local test chain (Anvil)",
   11155111: "Sepolia (testnet)",
 };
 

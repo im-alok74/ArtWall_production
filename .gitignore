@@ -83,3 +83,8 @@ ADMIN-CREDENTIALS.md
 # shadows apps/*/.env.example, which the repo ships on purpose.
 .vercel
 .env.local
+
+# Laptop demo (pnpm demo:up): local chain state and its deploy output
+/.demo/
+/contracts/deployments/31337.json
+/contracts/broadcast/DeployAll.s.sol/31337/

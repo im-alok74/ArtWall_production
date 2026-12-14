@@ -4,6 +4,10 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const nextConfig: NextConfig = {
+  // Laptop demo low-memory build (scripts/demo/dev.mjs --prod) sets this to 1
+  // so page generation runs in one worker instead of one per CPU. Unset in CI
+  // and on Vercel, where the default applies.
+  ...(process.env.NEXT_BUILD_CPUS ? { experimental: { cpus: Number(process.env.NEXT_BUILD_CPUS) } } : {}),
   // The migration files this build expects, so the uptime cron can say which ones the database is missing.
   env: {
     EXPECTED_MIGRATIONS: readdirSync(join(__dirname, "../../packages/db/migrations"))

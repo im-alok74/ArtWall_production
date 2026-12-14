@@ -40,6 +40,16 @@ const CHAINS = {
     nativeCurrency: { name: "POL", symbol: "POL", decimals: 18 },
     rpcUrls: { default: { http: ["https://rpc-amoy.polygon.technology"] } },
   }),
+  // A local Anvil chain for the laptop demo (docs/runbooks/LOCAL-DEMO.md).
+  // Its own id, so a local deploy never overwrites deployments/84532.json and
+  // a stopped Anvil can never fall back to the real Base Sepolia.
+  31337: defineChain({
+    id: 31337,
+    name: "Anvil (local)",
+    testnet: true,
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: ["http://127.0.0.1:8545"] } },
+  }),
 } as const;
 
 export const DEFAULT_CHAIN_ID = Number(
@@ -67,6 +77,9 @@ function rpcUrls(chainId: number): string[] {
     if (process.env.POLYGON_RPC_URL) urls.push(process.env.POLYGON_RPC_URL);
   } else if (chainId === 80002) {
     if (process.env.POLYGON_AMOY_RPC_URL) urls.push(process.env.POLYGON_AMOY_RPC_URL);
+  } else if (chainId === 31337) {
+    // Local only: never add a public fallback.
+    if (process.env.LOCAL_CHAIN_RPC_URL) return [process.env.LOCAL_CHAIN_RPC_URL];
   }
   const chainDefault = CHAINS[chainId as keyof typeof CHAINS]?.rpcUrls.default.http[0];
   if (chainDefault && !urls.includes(chainDefault)) urls.push(chainDefault);

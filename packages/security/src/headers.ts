@@ -1,7 +1,16 @@
 export interface CspOptions {
   nonce: string;
   isDev?: boolean;
+  /**
+   * Extra connect-src origins. Only the laptop demo uses it, for the local
+   * Anvil RPC the wallet code reads receipts from. Each entry must be a plain
+   * http(s) origin; anything else is dropped so a bad env value cannot widen
+   * the policy with a wildcard or a keyword.
+   */
+  extraConnect?: readonly string[];
 }
+
+const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i;
 
 // Third parties the app really talks to: Razorpay checkout, Cloudinary, WalletConnect/wagmi, Base RPC.
 const CONNECT = [
@@ -29,14 +38,15 @@ const FRAMES =
 const squash = (s: string) => s.replace(/\s{2,}/g, " ").trim();
 
 /** Enforced CSP (SEC-2.03). Google OAuth is a top-level redirect, so it needs no directive. */
-export function buildCsp({ nonce, isDev = false }: CspOptions): string {
+export function buildCsp({ nonce, isDev = false, extraConnect = [] }: CspOptions): string {
+  const connect = [CONNECT, ...extraConnect.filter((o) => ORIGIN.test(o))].join(" ");
   return squash(`
     default-src 'self';
     script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ""};
     style-src 'self' 'unsafe-inline';
     img-src 'self' data: blob: https://res.cloudinary.com;
     font-src 'self' data:;
-    connect-src ${CONNECT};
+    connect-src ${connect};
     frame-src ${FRAMES};
     object-src 'none';
     base-uri 'self';
@@ -51,8 +61,9 @@ export function buildCsp({ nonce, isDev = false }: CspOptions): string {
  * ignore it in a report-only policy and log a console error on every page.
  * Violations only show in the browser console until a `report-to` collector exists.
  */
-export function buildCspReportOnly({ nonce, isDev = false }: CspOptions): string {
-  return `${buildCsp({ nonce, isDev }).replace(
+export function buildCspReportOnly(options: CspOptions): string {
+  const { nonce } = options;
+  return `${buildCsp(options).replace(
     "style-src 'self' 'unsafe-inline'",
     `style-src 'self' 'nonce-${nonce}'`
   )}`;

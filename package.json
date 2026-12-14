@@ -18,7 +18,12 @@
     "db:status": "pnpm --filter @artwall/db db:status",
     "db:check": "pnpm --filter @artwall/web db:check",
     "db:seed-accounts": "pnpm --filter @artwall/web db:seed-accounts",
-    "supabase": "supabase"
+    "supabase": "supabase",
+    "demo:up": "node scripts/demo/up.mjs",
+    "demo:dev": "node scripts/demo/dev.mjs",
+    "demo:start": "node scripts/demo/dev.mjs --prod",
+    "demo:down": "node scripts/demo/down.mjs",
+    "demo:reset": "node scripts/demo/down.mjs --reset"
   },
   "devDependencies": {
     "prettier": "^3.9.6",

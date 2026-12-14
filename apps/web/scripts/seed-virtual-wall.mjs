@@ -116,9 +116,12 @@ export const VIRTUAL_WALL_PURGE_SQL = [
 /** SEED_DATABASE_URL wins, so a seed can be aimed at a scratch database. */
 const DATABASE_URL = process.env.SEED_DATABASE_URL ?? process.env.DATABASE_URL;
 
+// A local Postgres (laptop demo, Docker) has no SSL and refuses the handshake.
+const isLocalDb = /@(127\.0\.0\.1|localhost)[:/]/.test(DATABASE_URL ?? "");
+
 const pool = new pg.Pool({
   connectionString: DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: isLocalDb ? false : { rejectUnauthorized: false },
   max: 4,
 });
 
@@ -147,9 +150,12 @@ async function seed() {
   // Only public artworks: §A13, and `getVirtualBuilding` narrows its join to
   // public works anyway, so a private one would render as an empty slot.
   // Ordered by id so the hang is the same on every run.
+  // A local database has no showcase catalogue (that seed uploads to
+  // Cloudinary), so the laptop demo hangs seed-demo.mjs's `seed_` works instead.
+  const alsoHang = isLocalDb ? "seed_%" : `${SHOWCASE_PREFIX}%`;
   const art = await sql`
     select id from artworks
-    where id like ${`${SHOWCASE_PREFIX}%`} and "isPublic" = true
+    where (id like ${`${SHOWCASE_PREFIX}%`} or id like ${alsoHang}) and "isPublic" = true
     order by id
   `;
   if (art.length === 0) {

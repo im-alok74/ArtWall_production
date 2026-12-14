@@ -1,7 +1,7 @@
 "use client";
 
 import { getDefaultConfig } from "@rainbow-me/rainbowkit";
-import { base, baseSepolia, polygon, polygonAmoy } from "wagmi/chains";
+import { base, baseSepolia, foundry, polygon, polygonAmoy } from "wagmi/chains";
 
 // Inlined at build time. A placeholder id silently breaks every WalletConnect
 // session, so refuse to build the config instead.
@@ -12,10 +12,14 @@ if (!projectId) {
   );
 }
 
+// The local Anvil chain (31337) is offered only when the app is configured
+// for it (the laptop demo), never in a deployed build.
+const LOCAL_DEMO = process.env.NEXT_PUBLIC_DEFAULT_CHAIN_ID === String(foundry.id);
+
 export const config = getDefaultConfig({
   appName: "ArtWall",
   projectId,
-  chains: [baseSepolia, base, polygonAmoy, polygon],
+  chains: LOCAL_DEMO ? [foundry, baseSepolia] : [baseSepolia, base, polygonAmoy, polygon],
   ssr: true,
 });
 
