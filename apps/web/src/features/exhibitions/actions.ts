@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { eq, and, desc, isNull, notExists } from "drizzle-orm";
+import { eq, and, desc, inArray, isNull, ne, notExists } from "drizzle-orm";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth";
@@ -303,6 +303,105 @@ export async function publishExhibition(
     revalidatePath("/studio/exhibitions");
     revalidatePath(`/exhibitions/${row.id}`);
     return { id: row.id, status: row.status };
+  });
+}
+
+/**
+ * published | paused -> ending -> ended. The owner, or an admin.
+ *
+ * Publishing moves each member artwork to exhibition_status 'on_display',
+ * which takes it off sale until demand crosses its threshold (Bible §14/§42).
+ * Before this action nothing ever moved it back, so a work shown once stayed
+ * unsellable for good. Ending the show returns each work ('on_display' ->
+ * 'returned', the artwork state machine's only exit), unless the same work is
+ * still on display in another live physical exhibition. Both lifecycle moves
+ * are written to the append-only exhibition_transitions log.
+ */
+export async function endExhibition(
+  exhibitionId: string
+): Promise<Result<{ id: string; status: string; returned: number }>> {
+  return attempt("endExhibition", async () => {
+    const exhId = parseInput(id, exhibitionId);
+    const actor = await getActor();
+    if (!actor) throw new NotAuthorisedError("artist");
+    const isAdmin = hasRole(actor, "admin");
+
+    const result = await db.transaction(async (tx) => {
+      const live = inArray(exhibitions.status, ["published", "paused"]);
+      const [exh] = await tx
+        .select()
+        .from(exhibitions)
+        .where(
+          isAdmin
+            ? and(eq(exhibitions.id, exhId), live)
+            : and(eq(exhibitions.id, exhId), live, eq(exhibitions.userId, actor.id))
+        )
+        .for("update");
+      if (!exh) throw new PreconditionError("Exhibition not found, not yours, or not live.");
+
+      const from = exh.status as ExhibitionStage;
+      assertExhibitionTransition(from, "ending");
+      assertExhibitionTransition("ending", "ended");
+
+      const members = await tx
+        .select({ artworkId: exhibitionArtworks.artworkId })
+        .from(exhibitionArtworks)
+        .where(eq(exhibitionArtworks.exhibitionId, exh.id));
+
+      let returned = 0;
+      for (const { artworkId } of members) {
+        const [art] = await tx
+          .select({ exhibitionStatus: artworks.exhibitionStatus })
+          .from(artworks)
+          .where(eq(artworks.id, artworkId))
+          .for("update");
+        if (art?.exhibitionStatus !== "on_display") continue;
+
+        // Still hanging in another live physical show: leave it on display.
+        const [other] = await tx
+          .select({ id: exhibitions.id })
+          .from(exhibitionArtworks)
+          .innerJoin(exhibitions, eq(exhibitions.id, exhibitionArtworks.exhibitionId))
+          .where(
+            and(
+              eq(exhibitionArtworks.artworkId, artworkId),
+              ne(exhibitions.id, exh.id),
+              eq(exhibitions.status, "published"),
+              eq(exhibitions.kind, "physical")
+            )
+          )
+          .limit(1);
+        if (other) continue;
+
+        assertArtworkTransition("exhibition", "on_display", "returned");
+        await tx
+          .update(artworks)
+          .set({ exhibitionStatus: "returned", updatedAt: new Date() })
+          .where(eq(artworks.id, artworkId));
+        returned += 1;
+      }
+
+      const [row] = await tx
+        .update(exhibitions)
+        .set({ status: "ended", updatedAt: new Date() })
+        .where(eq(exhibitions.id, exh.id))
+        .returning({ id: exhibitions.id, status: exhibitions.status, userId: exhibitions.userId });
+
+      await tx.insert(exhibitionTransitions).values([
+        { exhibitionId: exh.id, fromStatus: from, toStatus: "ending", actorId: actor.id },
+        { exhibitionId: exh.id, fromStatus: "ending", toStatus: "ended", actorId: actor.id },
+      ]);
+
+      return { ...row, returned };
+    });
+
+    if (result.userId !== actor.id) {
+      await recordAudit({ actor, action: "exhibition.ended", subjectType: "exhibition", subjectId: result.id });
+    }
+    expireCatalog();
+    revalidatePath("/studio/exhibitions");
+    revalidatePath(`/exhibitions/${result.id}`);
+    return { id: result.id, status: result.status, returned: result.returned };
   });
 }
 

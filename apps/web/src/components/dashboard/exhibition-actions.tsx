@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import {
   addArtworkToExhibition,
   createExhibition,
+  endExhibition,
   publishExhibition,
 } from "@/features/exhibitions/actions";
 import type { Decision } from "@/features/policy/engine";
@@ -46,6 +47,7 @@ export function CreateExhibitionForm() {
             venue: String(f.get("venue") || "") || undefined,
             startDate: String(f.get("startDate") || "") || undefined,
             endDate: String(f.get("endDate") || "") || undefined,
+            kind: f.get("kind") === "virtual" ? "virtual" : "physical",
           });
           if (result.ok) form.reset();
           return result;
@@ -60,6 +62,16 @@ export function CreateExhibitionForm() {
         aria-label="Exhibition title"
         className="studio-input min-w-48 flex-1"
       />
+      {/* Without a choice every show was physical, so publishing always needed
+          a bound tag and on-chain provenance (Bible rules 17-18). An online
+          show occupies no wall and does not need them. */}
+      <label className="text-studio-muted flex flex-col gap-1 text-xs">
+        Kind
+        <select name="kind" defaultValue="physical" className="studio-input">
+          <option value="physical">On a physical wall</option>
+          <option value="virtual">Online (virtual)</option>
+        </select>
+      </label>
       <input
         name="venue"
         placeholder="Venue (optional)"
@@ -184,6 +196,19 @@ export function ExhibitionControls({
           }
         >
           {pending ? "Working…" : "Publish"}
+        </button>
+      )}
+      {(status === "published" || status === "paused") && (
+        <button
+          type="button"
+          className="border-studio-border text-studio-ink self-start rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-60"
+          disabled={pending}
+          onClick={() => {
+            if (!window.confirm("End this exhibition? Its works come off display and can be sold again.")) return;
+            run(() => endExhibition(exhibitionId), "Could not end the exhibition.");
+          }}
+        >
+          {pending ? "Working…" : "End exhibition"}
         </button>
       )}
       {error && (
