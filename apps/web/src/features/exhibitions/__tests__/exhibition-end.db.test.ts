@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeUser, q, tid } from "@/test/fixtures";
+import { goLiveThroughReview, purgeWithWallSlots } from "@/test/review-path";
 import {
   addArtworkToExhibition,
   createExhibition,
@@ -10,7 +11,7 @@ import {
 } from "@/features/exhibitions/actions";
 import type { Result } from "@/features/physical-wall/action-state";
 
-afterAll(purgeTestData);
+afterAll(purgeWithWallSlots);
 
 function data<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
@@ -59,7 +60,7 @@ describe("endExhibition", () => {
     actAs(owner);
     const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
     data(await addArtworkToExhibition(id, art));
-    data(await publishExhibition(id));
+    await goLiveThroughReview(id, owner);
     expect(await exhibitionStatusOf(art)).toBe("on_display");
 
     const ended = data(await endExhibition(id));
@@ -72,7 +73,12 @@ describe("endExhibition", () => {
     );
     expect(log.map((r) => `${r.from_status}->${r.to_status}`)).toEqual([
       "null->draft",
-      "draft->published",
+      "draft->submitted",
+      "submitted->under_review",
+      "under_review->approved",
+      "approved->scheduled",
+      "scheduled->installing",
+      "installing->published",
       "published->ending",
       "ending->ended",
     ]);
@@ -88,7 +94,7 @@ describe("endExhibition", () => {
     const second = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
     for (const id of [first, second]) {
       data(await addArtworkToExhibition(id, art));
-      data(await publishExhibition(id));
+      await goLiveThroughReview(id, owner);
     }
     expect(data(await endExhibition(first)).returned).toBe(0);
     expect(await exhibitionStatusOf(art)).toBe("on_display");

@@ -191,8 +191,9 @@ export async function addArtworkToExhibition(exhibitionId: string, artworkId: st
 }
 
 /**
- * draft → published (BE-1.23). The owner, or an admin. After this,
- * getPublicExhibition(id) returns it.
+ * draft → published (BE-1.23) for an ONLINE (virtual) show. The owner, or an
+ * admin. After this, getPublicExhibition(id) returns it. A physical show goes
+ * live through the venue review path in review.ts instead.
  *
  * BE-2.18: only a complete exhibition goes public — a title, both dates (in
  * order) and at least one artwork. Checked on the row the update will change,
@@ -220,6 +221,20 @@ export async function publishExhibition(
         .for("update");
       if (!exh) throw new PreconditionError("Exhibition not found, not yours, or not a draft.");
 
+      // A show on a physical wall goes live only through venue review and a
+      // wall slot (review.ts: submit -> review -> scheduled -> installing ->
+      // published), which is where the exhibition hard gate (canExhibit:
+      // identity, physical binding, chain anchor) and markOnDisplay run.
+      // Publishing one directly would put it live on no wall, so this
+      // shortcut is for online (virtual) shows only, admins included. A
+      // virtual show occupies no slot, so Bible rules 17-18 do not apply to
+      // it (0079, §15/§53), matching `placeArtworkOnSlot`.
+      if (exh.kind !== "virtual") {
+        throw new PreconditionError(
+          "A show on a physical wall goes live through venue review. Submit it for review instead."
+        );
+      }
+
       const missing: string[] = [];
       if (!exh.title?.trim()) missing.push("a title");
       if (!exh.startDate || !exh.endDate) missing.push("start and end dates");
@@ -231,47 +246,15 @@ export async function publishExhibition(
       if (missing.length) throw new PreconditionError(`Before publishing, add ${missing.join(", ")}.`);
       if (exh.endDate! < exh.startDate!) throw new PreconditionError("The end date is before the start date.");
 
-      // BE-3.03/BE-3.04: every artwork going on public display must clear the
-      // exhibition hard gate (artist identity, physical binding AND blockchain
-      // anchor), read from the real trust dimensions (BE-3.05), never from a
-      // collapsed status column.
-      //
-      // 0079: ONLY for a physical exhibition. A virtual one occupies no wall
-      // slot — nothing ships, nothing is installed, no QR is bound — so Bible
-      // rules 17-18 do not apply to it (§15/§53), and applying them anyway
-      // would make the 3D building unusable for exactly the works it exists
-      // to show. This mirrors the decision already taken on the other virtual
-      // surface (`placeArtworkOnSlot` in features/wallos/virtual-wall), so
-      // both virtual paths agree. Everything else below — dates, at least one
-      // artwork, ownership, the state machine — still applies to both.
-      // A staff block (0092) applies to virtual shows too.
+      // A staff block (0092), or the artist opting the work out of
+      // exhibitions, still keeps a work out of an online show.
       for (const { artworkId } of memberRows) {
-        const artworkBlocked = await isArtworkBlocked(artworkId);
         if (await isArtworkOptedOut(artworkId)) {
           throw new PreconditionError(`Artwork ${artworkId} is set to not be exhibited. Turn exhibitions back on for it first.`);
         }
-        if (exh.kind === "virtual") {
-          if (artworkBlocked) throw new PreconditionError(`Artwork ${artworkId} is not eligible to exhibit: ARTWORK_BLOCKED.`);
-          continue;
+        if (await isArtworkBlocked(artworkId)) {
+          throw new PreconditionError(`Artwork ${artworkId} is not eligible to exhibit: ARTWORK_BLOCKED.`);
         }
-        const trust = await loadTrustDimensions(artworkId);
-        const decision = canExhibit({ trust, artworkBlocked });
-        await logPolicyDecision({
-          gate: "canExhibit",
-          subjectType: "artwork",
-          subjectId: artworkId,
-          actorId: actor.id,
-          decision,
-          inputs: { trust, artworkBlocked },
-        });
-        if (!decision.allow) {
-          throw new PreconditionError(
-            `Artwork ${artworkId} is not eligible to exhibit: ${decision.reasons.join(", ")}.`
-          );
-        }
-
-        // The exhibition domain moves alongside the exhibition going live.
-        await markOnDisplay(tx, artworkId);
       }
 
       // BE-3.08: server-enforced lifecycle transition + an audit entry. The

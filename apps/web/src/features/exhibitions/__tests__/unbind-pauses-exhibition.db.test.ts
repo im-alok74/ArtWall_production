@@ -1,13 +1,14 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeUser, q, tid } from "@/test/fixtures";
+import { goLiveThroughReview, purgeWithWallSlots } from "@/test/review-path";
 import { addArtworkToExhibition, createExhibition, getPublicExhibition, publishExhibition } from "@/features/exhibitions/actions";
 import { bindTagToArtwork, unbindTag } from "@/features/art-tags/actions";
 import { blockArtwork } from "@/features/physical-wall/actions/artwork-block";
 import type { Result } from "@/features/physical-wall/action-state";
 
-afterAll(purgeTestData);
+afterAll(purgeWithWallSlots);
 
 function data<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
@@ -37,10 +38,9 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     actAs(owner);
     const physical = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
     const virtual = data(await createExhibition({ title: `betest ${tid("virt")}`, kind: "virtual", ...dates }));
-    for (const id of [physical, virtual]) {
-      data(await addArtworkToExhibition(id, art));
-      data(await publishExhibition(id));
-    }
+    for (const id of [physical, virtual]) data(await addArtworkToExhibition(id, art));
+    await goLiveThroughReview(physical, owner);
+    data(await publishExhibition(virtual));
     expect(await getPublicExhibition(physical)).not.toBeNull();
 
     data(await unbindTag(tag));
@@ -69,7 +69,7 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     actAs(owner);
     const physical = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
     data(await addArtworkToExhibition(physical, art));
-    data(await publishExhibition(physical));
+    await goLiveThroughReview(physical, owner);
 
     data(await unbindTag(first));
     const [row] = await q<{ status: string }>(`select status from exhibitions where id = $1`, [physical]);
@@ -89,8 +89,8 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     const showB = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
     data(await addArtworkToExhibition(showA, artA));
     data(await addArtworkToExhibition(showB, artB));
-    data(await publishExhibition(showA));
-    data(await publishExhibition(showB));
+    await goLiveThroughReview(showA, owner);
+    await goLiveThroughReview(showB, owner);
 
     data(await bindTagToArtwork(tagA, artB));
 
@@ -116,8 +116,8 @@ describe("unbinding a tag pauses live physical exhibitions", () => {
     const untouched = data(await createExhibition({ title: `betest ${tid("show")}`, ...dates }));
     data(await addArtworkToExhibition(hit, art));
     data(await addArtworkToExhibition(untouched, other));
-    data(await publishExhibition(hit));
-    data(await publishExhibition(untouched));
+    await goLiveThroughReview(hit, owner);
+    await goLiveThroughReview(untouched, owner);
 
     actAs(admin);
     data(await blockArtwork({ artworkId: art, reason: "reported as a copy", justification: "staff review of the report" }));

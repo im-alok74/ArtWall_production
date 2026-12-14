@@ -6,6 +6,7 @@ import {
   CalendarDays,
   ClipboardCheck,
   ExternalLink,
+  Frame,
   FileText,
   IdCard,
   ImageIcon,
@@ -75,6 +76,12 @@ const ITEMS: {
     label: "Identity",
     icon: IdCard,
     roles: ["compliance_admin"],
+  },
+  {
+    href: "/physical-wall/admin/exhibitions",
+    label: "Exhibitions",
+    icon: Frame,
+    roles: ["curator_admin"],
   },
   {
     href: "/physical-wall/admin/curators",

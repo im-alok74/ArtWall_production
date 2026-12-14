@@ -61,7 +61,11 @@ describe("verifyQrToken", () => {
     const { mintQrToken, verifyQrToken } = await import("../qr");
     const token = mintQrToken();
     const [id, sig] = token.split(".");
-    const tampered = `${id}.X${sig.slice(1)}`;
+    // Swap the first character for a different one: a fixed "X" left the
+    // token unchanged whenever the signature already started with X.
+    const swapped = sig[0] === "X" ? "Y" : "X";
+    const tampered = `${id}.${swapped}${sig.slice(1)}`;
+    expect(tampered).not.toBe(token);
     expect(verifyQrToken(tampered)).toBe(false);
   });
 

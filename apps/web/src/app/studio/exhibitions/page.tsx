@@ -15,6 +15,7 @@ import {
   getExhibitionLifecycleState,
   getExhibitions,
 } from "@/features/exhibitions/actions";
+import { getMyExhibitionReviewNotes } from "@/features/exhibitions/review";
 import { db } from "@/lib/db/index";
 import { exhibitionArtworks } from "@/lib/db/schema";
 
@@ -36,9 +37,10 @@ export default async function ExhibitionsPage() {
 
   // FE-3.05/3.10/3.11: per-exhibition eligibility decisions and lifecycle
   // state, fetched from the server for every exhibition on this page.
-  const [eligibilityByExhibition, lifecycleByExhibition] = await Promise.all([
+  const [eligibilityByExhibition, lifecycleByExhibition, reviewNotes] = await Promise.all([
     Promise.all(items.map((item) => getExhibitionEligibility(item.id))),
     Promise.all(items.map((item) => getExhibitionLifecycleState(item.id))),
+    getMyExhibitionReviewNotes(),
   ]);
   const eligibilityMap = new Map(items.map((item, i) => [item.id, eligibilityByExhibition[i]]));
   const lifecycleMap = new Map(items.map((item, i) => [item.id, lifecycleByExhibition[i]]));
@@ -102,9 +104,16 @@ export default async function ExhibitionsPage() {
                     Next: {lifecycleMap.get(item.id)!.allowedNext.join(", ")}
                   </p>
                 ) : null}
+                {reviewNotes[item.id] &&
+                  ["changes_requested", "rejected", "approved", "scheduled"].includes(item.status) && (
+                    <p className="text-studio-muted mt-2 text-xs">
+                      Reviewer: {reviewNotes[item.id]}
+                    </p>
+                  )}
                 <ExhibitionControls
                   exhibitionId={item.id}
                   status={item.status}
+                  kind={item.kind}
                   artworks={artworks
                     .filter((a) => !inShow.includes(a.id))
                     .map((a) => ({ id: a.id, title: a.title }))}

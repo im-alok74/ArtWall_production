@@ -1,12 +1,14 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeUser, q, tid } from "@/test/fixtures";
+import { goLiveThroughReview, purgeWithWallSlots } from "@/test/review-path";
 import { pool } from "@/lib/db/index";
 import { addArtworkToExhibition, createExhibition, publishExhibition } from "@/features/exhibitions/actions";
+import { submitExhibitionForReview } from "@/features/exhibitions/review";
 import type { Result } from "@/features/physical-wall/action-state";
 
-afterAll(purgeTestData);
+afterAll(purgeWithWallSlots);
 
 function data<T>(r: Result<T>): T {
   if (!r.ok) throw new Error(`expected ok, got: ${r.error}`);
@@ -31,19 +33,21 @@ async function bindAndAnchor(art: string, userId: string) {
 }
 
 /**
- * BE-3.03/BE-3.04/BE-3.05: publishExhibition must reject when a member
- * artwork has no physical binding and no blockchain anchor — the exact
- * example BE-3.03's task text asks for — and allow once both are real.
+ * BE-3.03/BE-3.04/BE-3.05: a physical show must not go forward when a member
+ * artwork has no physical binding and no blockchain anchor (the exact example
+ * BE-3.03's task text asks for), and may once both are real. The gate runs
+ * where a physical show enters the venue review path (submit), and again at
+ * go-live; direct publish is for online shows only.
  */
-describe("exhibition publish policy gate (BE-3.03/3.04/3.05)", () => {
-  it("rejects publish when a member artwork has no physical binding and no blockchain anchor", async () => {
+describe("exhibition policy gate on the physical path (BE-3.03/3.04/3.05)", () => {
+  it("rejects submit when a member artwork has no physical binding and no blockchain anchor", async () => {
     const owner = await makeUser();
     const art = await makeArtwork(owner.id);
     actAs(owner);
     const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
     data(await addArtworkToExhibition(id, art));
 
-    const err = errorOf(await publishExhibition(id));
+    const err = errorOf(await submitExhibitionForReview(id));
     expect(err).toMatch(/not eligible to exhibit/);
     expect(err).toMatch(/PHYSICAL_BINDING_NOT_VERIFIED/);
     expect(err).toMatch(/BLOCKCHAIN_NOT_ANCHORED/);
@@ -55,7 +59,7 @@ describe("exhibition publish policy gate (BE-3.03/3.04/3.05)", () => {
     expect(logged[0]?.allowed).toBe(false);
 
     // The exhibition itself must stay draft — a rejected member artwork
-    // blocks the whole publish, not just that one artwork.
+    // blocks the whole show, not just that one artwork.
     const [row] = await q<{ status: string }>(`select status from exhibitions where id = $1`, [id]);
     expect(row.status).toBe("draft");
   });
@@ -68,10 +72,30 @@ describe("exhibition publish policy gate (BE-3.03/3.04/3.05)", () => {
     const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
     data(await addArtworkToExhibition(id, art));
 
-    expect(errorOf(await publishExhibition(id))).toMatch(/IDENTITY_NOT_VERIFIED/);
+    expect(errorOf(await submitExhibitionForReview(id))).toMatch(/IDENTITY_NOT_VERIFIED/);
   });
 
-  it("allows publish once the member artwork is physically bound and blockchain anchored; writes the exhibition_status domain + the transition audit row", async () => {
+  it("refuses to publish a physical show directly, even a fully eligible one, and leaves it a draft", async () => {
+    const owner = await makeUser();
+    await q(`update "user" set identity_verified = true where id = $1`, [owner.id]);
+    const art = await makeArtwork(owner.id);
+    await bindAndAnchor(art, owner.id);
+    actAs(owner);
+    const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
+    data(await addArtworkToExhibition(id, art));
+
+    expect(errorOf(await publishExhibition(id))).toMatch(/goes live through venue review/);
+    const admin = await makeUser("admin");
+    actAs(admin);
+    expect(errorOf(await publishExhibition(id))).toMatch(/goes live through venue review/);
+
+    const [row] = await q<{ status: string }>(`select status from exhibitions where id = $1`, [id]);
+    expect(row.status).toBe("draft");
+    const [artRow] = await q<{ exhibition_status: string }>(`select exhibition_status from artworks where id = $1`, [art]);
+    expect(artRow.exhibition_status).toBe("not_exhibited");
+  });
+
+  it("lets an eligible show go live through review; writes the exhibition_status domain + every transition", async () => {
     const owner = await makeUser();
     await q(`update "user" set identity_verified = true where id = $1`, [owner.id]);
     const art = await makeArtwork(owner.id);
@@ -80,22 +104,24 @@ describe("exhibition publish policy gate (BE-3.03/3.04/3.05)", () => {
     actAs(owner);
     const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
     data(await addArtworkToExhibition(id, art));
-
-    const published = data(await publishExhibition(id));
-    expect(published.status).toBe("published");
+    await goLiveThroughReview(id, owner);
 
     const [artRow] = await q<{ exhibition_status: string }>(`select exhibition_status from artworks where id = $1`, [art]);
     expect(artRow.exhibition_status).toBe("on_display");
 
-    // BE-3.08: an audit entry per transition, both into draft (create) and
-    // into published (this call) — not just the final state.
-    const transitions = await q<{ from_status: string | null; to_status: string }>(
-      `select from_status, to_status from exhibition_transitions where exhibition_id = $1 order by transitioned_at`,
+    // BE-3.08: an audit entry per transition, not just the final state.
+    const transitions = await q<{ to_status: string }>(
+      `select to_status from exhibition_transitions where exhibition_id = $1 order by id`,
       [id]
     );
-    expect(transitions).toEqual([
-      { from_status: null, to_status: "draft" },
-      { from_status: "draft", to_status: "published" },
+    expect(transitions.map((t) => t.to_status)).toEqual([
+      "draft",
+      "submitted",
+      "under_review",
+      "approved",
+      "scheduled",
+      "installing",
+      "published",
     ]);
   });
 });
@@ -109,7 +135,7 @@ async function publishedShow() {
   actAs(owner);
   const id = data(await createExhibition({ title: `betest ${tid("show")}`, ...complete }));
   data(await addArtworkToExhibition(id, first));
-  data(await publishExhibition(id));
+  await goLiveThroughReview(id, owner);
   return { owner, id, first };
 }
 
@@ -178,7 +204,7 @@ describe("adding to a published physical exhibition", () => {
  * (§15/§53).
  *
  * The first test above already proves the physical half: the SAME unbound,
- * unanchored artwork is refused there. These prove the virtual half lets it
+ * unanchored artwork is refused on the physical path. These prove the virtual half lets it
  * through, and that nothing else was loosened along with it.
  */
 describe("virtual exhibitions are not gated on binding + blockchain (0079)", () => {
@@ -220,7 +246,8 @@ describe("virtual exhibitions are not gated on binding + blockchain (0079)", () 
     const id = data(await createExhibition({ title: `betest ${tid("dflt")}`, ...complete }));
     data(await addArtworkToExhibition(id, art));
 
-    expect(errorOf(await publishExhibition(id))).toMatch(/not eligible to exhibit/);
+    expect(errorOf(await publishExhibition(id))).toMatch(/goes live through venue review/);
+    expect(errorOf(await submitExhibitionForReview(id))).toMatch(/not eligible to exhibit/);
   });
 
   it("refuses to attach a wall slot to a virtual exhibition (DB CHECK)", async () => {

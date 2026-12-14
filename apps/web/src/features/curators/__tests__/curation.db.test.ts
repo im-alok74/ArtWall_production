@@ -23,12 +23,11 @@ const errorOf = (r: Result<unknown>) => (r.ok ? null : r.error);
 const complete = { startDate: "2031-03-01", endDate: "2031-03-31" };
 
 /**
- * BE-3.03/BE-3.04: publishExhibition now runs every member artwork through
- * canExhibit (artist identity, physical binding AND blockchain anchor). These
- * exhibition CRUD/permission tests predate that gate and otherwise test
- * ownership/validation, not trust dimensions — so give the fixture artwork
- * a bound tag and a minted commitment to clear the gate, same as
- * trust.db.test.ts's own real-row setup.
+ * These exhibition CRUD/permission tests check ownership and validation of
+ * the direct publish, which is for online (virtual) shows only: a physical
+ * show goes live through venue review (see exhibition-policy-gate and
+ * exhibition-review tests). The fixture artwork still clears the physical
+ * gate, same as trust.db.test.ts's own real-row setup, so it suits either.
  */
 async function makeExhibitableArtwork(userId: string) {
   await q(`update "user" set identity_verified = true where id = $1`, [userId]);
@@ -54,7 +53,7 @@ describe("exhibitions (BE-1.23)", () => {
     const theirs = await makeArtwork((await makeUser()).id);
 
     actAs(owner);
-    const id = data(await createExhibition({ title: "betest show", ...complete }));
+    const id = data(await createExhibition({ title: "betest show", ...complete, kind: "virtual" }));
     data(await addArtworkToExhibition(id, mine));
     expect(errorOf(await addArtworkToExhibition(id, theirs))).toMatch(/not found/);
     expect(await getPublicExhibition(id)).toBeNull();
@@ -72,7 +71,7 @@ describe("exhibitions (BE-1.23)", () => {
   it("an admin can publish someone else's draft, and it is audited", async () => {
     const owner = await makeUser();
     actAs(owner);
-    const id = data(await createExhibition({ title: "betest show 2", ...complete }));
+    const id = data(await createExhibition({ title: "betest show 2", ...complete, kind: "virtual" }));
     data(await addArtworkToExhibition(id, await makeExhibitableArtwork(owner.id)));
     const admin = await makeUser("admin");
     actAs(admin);
@@ -87,10 +86,10 @@ describe("exhibition publish validation (BE-2.18)", () => {
     actAs(owner);
     const art = await makeArtwork(owner.id);
 
-    const noWorks = data(await createExhibition({ title: "betest empty", ...complete }));
+    const noWorks = data(await createExhibition({ title: "betest empty", ...complete, kind: "virtual" }));
     expect(errorOf(await publishExhibition(noWorks))).toMatch(/at least one artwork/);
 
-    const noDates = data(await createExhibition({ title: "betest undated" }));
+    const noDates = data(await createExhibition({ title: "betest undated", kind: "virtual" }));
     data(await addArtworkToExhibition(noDates, art));
     expect(errorOf(await publishExhibition(noDates))).toMatch(/start and end dates/);
 
@@ -100,7 +99,7 @@ describe("exhibition publish validation (BE-2.18)", () => {
     expect(errorOf(await createExhibition({ title: "   " }))).toMatch(/title/);
 
     // A blank title can only come from outside the action; the publish check still holds.
-    const blank = data(await createExhibition({ title: "betest blank", ...complete }));
+    const blank = data(await createExhibition({ title: "betest blank", ...complete, kind: "virtual" }));
     data(await addArtworkToExhibition(blank, art));
     await q(`update exhibitions set title = '' where id = $1`, [blank]);
     expect(errorOf(await publishExhibition(blank))).toMatch(/a title/);
