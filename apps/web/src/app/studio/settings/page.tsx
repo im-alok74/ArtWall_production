@@ -5,12 +5,15 @@ import { ArtistProfileForm } from "@/components/dashboard/artist-profile-form";
 import { StudioPageHeader } from "@/components/dashboard/studio-shell";
 import { WalletProviders } from "@/components/blockchain/wallet-providers";
 import { WalletLinkPanel } from "@/components/blockchain/wallet-link-panel";
+import { IdentityVerificationPanel } from "@/components/dashboard/identity-verification-panel";
+import { getMyIdentityStatus } from "@/features/physical-wall/actions/identity";
 import { getActor } from "@/features/physical-wall/authorize";
 
 export default async function SettingsPage() {
-  const [profile, actor] = await Promise.all([
+  const [profile, actor, identity] = await Promise.all([
     getStudioArtistProfile(),
     getActor(),
+    getMyIdentityStatus(),
   ]);
   const wallet = (profile as { walletAddress?: string | null }).walletAddress;
   // Admins and staff manage account closure through the admin console, not
@@ -24,6 +27,17 @@ export default async function SettingsPage() {
         description="Edit the identity visitors see, then choose exactly when to make it public."
       />
       <ArtistProfileForm profile={profile} />
+
+      <section id="identity" className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
+        <h2 className="text-lg font-semibold">Identity verification</h2>
+        <p className="mt-1 text-sm text-zinc-500">
+          Verify your identity to unlock payouts, minting and exhibitions. Your
+          artworks don’t need it to be listed.
+        </p>
+        <div className="mt-4">
+          <IdentityVerificationPanel status={identity} />
+        </div>
+      </section>
 
       <section className="rounded-xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
         <h2 className="text-lg font-semibold">Blockchain wallet</h2>

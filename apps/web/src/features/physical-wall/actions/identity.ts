@@ -26,20 +26,20 @@ import {
   type UploadSignature,
 } from "@/lib/cloudinary";
 import { getSql } from "@/lib/db";
+import { limitRequest, retryIn } from "@/lib/rate-limit";
 
 /**
  * SEC-2.08: a signed direct-upload for an identity document. Forces
  * `type: "authenticated"` (private delivery - never resolvable by public id
- * alone) via createUploadSignature's `type` option. No submission action
- * writes pw_identity_verifications yet (see the comment on that table in
- * src/lib/db/schema.ts), so nothing calls this today; it exists so whoever
- * wires up the submission flow gets the authenticated delivery type for free
- * instead of reaching for the public-upload signature every other photo path
- * here uses.
+ * alone) via createUploadSignature's `type` option. Used by the studio's
+ * identity panel, which then calls submitIdentityDocument with the result.
  */
 export async function requestIdentityUploadSignature(): Promise<Result<UploadSignature>> {
   return attempt("requestIdentityUploadSignature", async () => {
-    await requireRole("artist");
+    const actor = await requireRole("artist");
+    // A signature is permission to write to our Cloudinary account.
+    const limit = await limitRequest("identity-upload-signature", { limit: 5, windowMs: 10 * 60 * 1000 }, actor.id);
+    if (!limit.ok) throw new PreconditionError(`Too many uploads. Try again in ${retryIn(limit)}.`);
     return createUploadSignature(IDENTITY_DOC_FOLDER, {
       allowedFormats: IMAGE_UPLOAD_FORMATS,
       type: IDENTITY_DELIVERY_TYPE,
@@ -93,6 +93,101 @@ export async function getIdentityDocumentUrl(
     });
 
     return { url };
+  });
+}
+
+const ID_DOC_KINDS = ["government_id", "aadhaar", "pan", "passport", "driving_licence"] as const;
+export type IdentityDocKind = (typeof ID_DOC_KINDS)[number];
+
+/**
+ * An artist submits an identity document for review (Bible §4: A0 -> A1).
+ *
+ * The browser has already uploaded the file straight to Cloudinary as a
+ * private (`authenticated`) asset with the signature from
+ * requestIdentityUploadSignature; this records the public id it got back so
+ * the review queue at /physical-wall/admin/identity (compliance_admin) has
+ * something to review. The public id is attacker-controlled input, so it must
+ * sit inside the identity folder the server signs for. One pending submission
+ * per artist (the table's partial unique index enforces it too); an approved
+ * artist has nothing to submit.
+ */
+export async function submitIdentityDocument(raw: {
+  publicId: string;
+  docKind?: IdentityDocKind;
+}): Promise<Result<{ id: string; status: "pending" }>> {
+  return attempt("submitIdentityDocument", async () => {
+    const actor = await requireRole("artist");
+    const input = parseInput(
+      z.object({
+        publicId: z
+          .string({ error: "Upload your document first." })
+          .trim()
+          .max(255)
+          .refine(
+            (v) => v.startsWith(`${IDENTITY_DOC_FOLDER}/`) && /^[A-Za-z0-9_\-/]+$/.test(v) && !v.includes(".."),
+            "That upload isn't an ArtWall identity document. Upload it again."
+          ),
+        docKind: z.enum(ID_DOC_KINDS).default("government_id"),
+      }),
+      raw
+    );
+
+    const sql = getSql();
+    const [user] = (await sql`
+      select identity_verified from "user" where id = ${actor.id} limit 1
+    `) as { identity_verified: boolean }[];
+    if (user?.identity_verified) throw new PreconditionError("Your identity is already verified.");
+
+    const pending = (await sql`
+      select id from pw_identity_verifications where user_id = ${actor.id} and status = 'pending' limit 1
+    `) as { id: string }[];
+    if (pending.length > 0) throw new PreconditionError("Your document is already waiting for review.");
+
+    const id = `idv_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+    await sql`
+      insert into pw_identity_verifications (id, user_id, doc_cloudinary_id, doc_kind, status)
+      values (${id}, ${actor.id}, ${input.publicId}, ${input.docKind}, 'pending')
+    `;
+    await sql`update "user" set artist_verification_status = 'pending' where id = ${actor.id}`;
+
+    await recordAudit({
+      actor,
+      action: "identity.submitted",
+      subjectType: "identity_verification",
+      subjectId: id,
+      after: { docKind: input.docKind },
+    });
+    return { id, status: "pending" as const };
+  });
+}
+
+export type MyIdentityStatus = {
+  verified: boolean;
+  latest: { status: "pending" | "approved" | "rejected"; reviewNote: string | null; createdAt: string } | null;
+};
+
+/** The signed-in artist's own verification state, for the studio panel. */
+export async function getMyIdentityStatus(): Promise<MyIdentityStatus | null> {
+  return readSafely("getMyIdentityStatus", null, async () => {
+    const actor = await getActor();
+    if (!actor) return null;
+    const sql = getSql();
+    const [user] = (await sql`
+      select identity_verified from "user" where id = ${actor.id} limit 1
+    `) as { identity_verified: boolean }[];
+    const rows = (await sql`
+      select status, review_note, created_at from pw_identity_verifications
+      where user_id = ${actor.id}
+      order by created_at desc
+      limit 1
+    `) as { status: "pending" | "approved" | "rejected"; review_note: string | null; created_at: string | Date }[];
+    const row = rows[0];
+    return {
+      verified: Boolean(user?.identity_verified),
+      latest: row
+        ? { status: row.status, reviewNote: row.review_note, createdAt: new Date(row.created_at).toISOString() }
+        : null,
+    };
   });
 }
 
