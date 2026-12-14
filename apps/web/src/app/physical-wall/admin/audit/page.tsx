@@ -35,15 +35,21 @@ export default async function AuditLogPage({
   const offset = (page - 1) * PAGE_SIZE;
 
   const sql = getSql();
-  const where = filter ? { action: `${filter}%` } : null;
-
-  const entries = (await sql`
-    select id, actor_label, action, subject_type, subject_id, before, after, at as created_at
-    from pw_audit_log
-    ${where ? sql`where action like ${where.action}` : sql``}
-    order by at desc
-    limit ${PAGE_SIZE + 1} offset ${offset}
-  `) as {
+  // getSql()'s tag turns every interpolation into a $n parameter, so a nested
+  // sql`` fragment is not SQL: it ran as its own query and its Promise went in
+  // as $1 ("syntax error at or near $1" on every visit). The optional filter is
+  // added as text with numbered parameters instead.
+  const queryParams: unknown[] = filter ? [`${filter}%`] : [];
+  const whereClause = filter ? "where action like $1" : "";
+  queryParams.push(PAGE_SIZE + 1, offset);
+  const entries = (await sql.query(
+    `select id, actor_label, action, subject_type, subject_id, before, after, at as created_at
+     from pw_audit_log
+     ${whereClause}
+     order by at desc
+     limit $${queryParams.length - 1} offset $${queryParams.length}`,
+    queryParams
+  )) as {
     id: string;
     actor_label: string | null;
     action: string;
