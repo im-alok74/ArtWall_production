@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 
 import { requireAnyAdminRolePage } from "@/features/physical-wall/authorize";
+import { VenueRolesPanel } from "@/features/physical-wall/components/venue-roles-panel";
 import { WallosEditor } from "@/features/physical-wall/components/wallos-editor";
+import { listVenueRoleAssignments } from "@/features/wallos/venue-roles";
 import {
   listUnlinkedPwSlots,
   listWallosNodes,
@@ -56,6 +58,7 @@ export default async function AdminWallosPage({
     walls,
     slots,
     unlinkedPwSlots,
+    venueTeam,
   ] = await Promise.all([
     listWallosNodes("organization"),
     orgId ? listWallosNodes("venue", orgId) : Promise.resolve([]),
@@ -65,6 +68,7 @@ export default async function AdminWallosPage({
     zoneId ? listWallosNodes("wall", zoneId) : Promise.resolve([]),
     wallId ? listWallosSlots(wallId) : Promise.resolve([]),
     listUnlinkedPwSlots(),
+    venueId ? listVenueRoleAssignments(venueId) : Promise.resolve([]),
   ]);
 
   return (
@@ -96,6 +100,8 @@ export default async function AdminWallosPage({
         slots={slots.map((s) => ({ id: String(s.id), wallId: String(s.wallId), label: String(s.label), pwSlotId: s.pwSlotId ?? null }))}
         unlinkedPwSlots={unlinkedPwSlots}
       />
+
+      {venueId && <VenueRolesPanel venueId={venueId} assignments={venueTeam} />}
     </div>
   );
 }
