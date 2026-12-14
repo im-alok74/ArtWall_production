@@ -5,6 +5,7 @@ import {
 import { getArtworks } from "@/app/actions/artworks";
 import {
   IssueCertificateForm,
+  PrepareForMintButton,
   RevokeCertificateButton,
 } from "@/components/dashboard/certificate-actions";
 import { chainName } from "@/features/blockchain/chains";
@@ -124,7 +125,9 @@ export default async function CertificatesPage() {
                         to whatever is merely connected — so an unlinked
                         account is told to link above rather than shown a
                         button that can only 409. */}
-                      {wallet ? (
+                      {item.status === "issued" ? (
+                        <PrepareForMintButton certId={item.id} />
+                      ) : wallet ? (
                         <div className="flex flex-col gap-3">
                           <CertificateMintPanel
                             certificateId={item.id}

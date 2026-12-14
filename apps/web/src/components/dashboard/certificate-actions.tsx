@@ -1,9 +1,11 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import {
   issueCertificate,
+  prepareCertificateForMint,
   revokeCertificate,
   setCertificationPath,
 } from "@/features/coa/actions";
@@ -190,5 +192,40 @@ export function RevokeCertificateButton({ certId }: { certId: string }) {
       </button>
       {error && <span className="text-xs text-red-600">{error}</span>}
     </>
+  );
+}
+
+/**
+ * An issued (off-chain) certificate gets its metadata pinned so the mint
+ * panel can mint it. Rule 7 still holds: this is the artist's choice, never
+ * implied by the holographic tier.
+ */
+export function PrepareForMintButton({ certId }: { certId: string }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  return (
+    <div className="flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={pending}
+        className="studio-button self-start"
+        onClick={() => {
+          setError(null);
+          start(async () => {
+            try {
+              const result = await prepareCertificateForMint(certId);
+              if (!result.ok) return setError(result.error);
+              router.refresh();
+            } catch {
+              setError("Could not prepare this certificate. Try again.");
+            }
+          });
+        }}
+      >
+        {pending ? "Preparing…" : "Prepare to mint on-chain"}
+      </button>
+      {error && <span className="text-xs text-red-600">{error}</span>}
+    </div>
   );
 }

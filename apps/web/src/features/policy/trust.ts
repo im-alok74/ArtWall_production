@@ -53,7 +53,10 @@ export async function isArtworkOptedOut(artworkId: string): Promise<boolean> {
  * - physicalBindingVerified -> exists an art_tags row for this artwork with
  *                               bound_at not null (NFC/QR tag bound, B-level)
  * - blockchainAnchored      -> exists a mint_commitments row for this artwork
- *                               with status = 'minted' (on-chain, not pending)
+ *                               with status = 'minted' (on-chain, not pending),
+ *                               or a certificate minted as an NFT
+ *                               (coa_certificates.status = 'minted'), which
+ *                               levels.ts already ranks P4
  * - coaIssued               -> coa_certificates.status is 'issued' or further
  *                               along the on-chain flow ('metadata_pinned',
  *                               'minting', 'minted'); 'draft'/'revoked' do not
@@ -107,7 +110,7 @@ export async function loadTrustDimensions(artworkId: string): Promise<TrustDimen
   return {
     identityVerified: ownerRows[0]?.identityVerified ?? false,
     physicalBindingVerified: boundTagRows.length > 0,
-    blockchainAnchored: mintedRows.length > 0,
+    blockchainAnchored: mintedRows.length > 0 || coaRows.some((r) => r.status === "minted"),
     coaIssued: coaRows.some((r) => (COA_ISSUED_STATUSES as readonly string[]).includes(r.status)),
     curationApproved: pickRows.length > 0,
     provenanceLevel,

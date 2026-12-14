@@ -26,6 +26,8 @@ import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
 import { getSql } from "@/lib/db";
 import { archiveCertificatePdf } from "@/features/coa/pdf-service";
+import { prepareCertificateMetadata } from "@/lib/blockchain/certificate-metadata";
+import { DEFAULT_CHAIN_ID } from "@/lib/blockchain/chain";
 import { getActiveCommissionPolicy } from "@/features/policy/commission";
 import { getActor, hasRole } from "@/features/physical-wall/authorize";
 import {
@@ -334,6 +336,69 @@ const certificationPathSchema = z.object({
   artworkId: id,
   path: z.enum(["lazy", "polygon", "base_nft"], { error: "Choose a certification path." }),
 });
+
+/**
+ * issued -> metadata_pinned: get an off-chain certificate ready to mint as an
+ * NFT (Bible §14, Base L2 path). Pins the ERC-721 metadata (see
+ * prepareCertificateMetadata) with the certificate's own metadata_hash as its
+ * content_hash, so the /verify page and the token agree. The certificate keeps
+ * its id and hash; migration 0116 lets the metadata columns be set this once.
+ */
+export async function prepareCertificateForMint(
+  certId: string
+): Promise<Result<{ id: string; status: "metadata_pinned"; metadataUri: string }>> {
+  return attempt("prepareCertificateForMint", async () => {
+    const cid = parseInput(id, certId);
+    const userId = await getUserId();
+
+    const [row] = await db
+      .select({
+        cert: coaCertificates,
+        title: artworks.title,
+        imageUrl: artworks.imageUrl,
+        medium: artworks.medium,
+        dimensions: artworks.dimensions,
+        year: artworks.year,
+      })
+      .from(coaCertificates)
+      .innerJoin(artworks, eq(artworks.id, coaCertificates.artworkId))
+      .where(and(eq(coaCertificates.id, cid), eq(coaCertificates.userId, userId)));
+    if (!row) throw new PreconditionError("Certificate not found");
+    if (row.cert.status !== "issued") {
+      throw new PreconditionError(`This certificate is ${row.cert.status}, not ready to prepare.`);
+    }
+
+    const [profile] = await db
+      .select({ displayName: artistProfiles.displayName })
+      .from(artistProfiles)
+      .where(eq(artistProfiles.userId, userId));
+
+    const prepared = await prepareCertificateMetadata(
+      {
+        metadataHash: row.cert.metadataHash,
+        title: row.title,
+        creatorName: profile?.displayName ?? "Unknown",
+        imageUrl: row.imageUrl,
+        medium: row.medium,
+        dimensions: row.dimensions,
+        year: row.year,
+        objectType: row.cert.objectType ?? "painting",
+      },
+      DEFAULT_CHAIN_ID
+    );
+
+    const updated = await db
+      .update(coaCertificates)
+      .set({ status: "metadata_pinned", ...prepared })
+      .where(and(eq(coaCertificates.id, cid), eq(coaCertificates.status, "issued")))
+      .returning({ id: coaCertificates.id });
+    if (updated.length === 0) throw new PreconditionError("This certificate changed meanwhile. Reload and try again.");
+
+    expireCatalog();
+    revalidatePath("/studio/certificates");
+    return { id: cid, status: "metadata_pinned" as const, metadataUri: prepared.metadataUri };
+  });
+}
 
 export async function setCertificationPath(
   artworkId: string,
