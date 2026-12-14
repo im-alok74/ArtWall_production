@@ -14,7 +14,7 @@ import { getSql } from "@/lib/db";
  *     revoked or expired. A signature cannot revoke itself.
  */
 
-export type QrSubjectType = "artwork" | "artist" | "visitor" | "booking";
+export type QrSubjectType = "artwork" | "artist" | "visitor" | "booking" | "slot";
 
 export interface ResolvedToken {
   token: string;

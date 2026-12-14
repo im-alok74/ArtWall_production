@@ -6,6 +6,8 @@ import { cookies } from "next/headers";
 import { features } from "@/config/site";
 import { resolveToken } from "@/features/physical-wall/data/tokens";
 import { recordScan } from "@/features/physical-wall/actions/visitor";
+import { recordDemandSignal } from "@/features/demand/signals";
+import { getSlotPublicView } from "@/features/wallos/slot-qr";
 
 export const metadata: Metadata = {
   // A scan target, not a page anyone should find in search results.
@@ -50,6 +52,16 @@ export default async function QrResolverPage({
     const visitId = (await cookies()).get("pw_visit")?.value ?? null;
     await recordScan(subjectId, visitId);
     redirect(`/physical-wall/a/${subjectId}`);
+  }
+
+  if (subjectType === "slot") {
+    // Rule 22: the code names the slot; what hangs there is looked up now, so
+    // the sticker survives every rotation. A scan counts as demand for each
+    // work currently on the slot (Bible §42), never for the slot itself.
+    const view = await getSlotPublicView(subjectId);
+    if (!view) return <UnreadableCode reason="unknown" />;
+    await Promise.all(view.artworks.map((a) => recordDemandSignal(a.id, "scan")));
+    redirect(`/wall/${subjectId}`);
   }
 
   if (subjectType === "visitor" || subjectType === "artist" || subjectType === "booking") {

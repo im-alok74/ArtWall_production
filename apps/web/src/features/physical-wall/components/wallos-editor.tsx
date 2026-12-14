@@ -279,6 +279,9 @@ function SlotSection({
             <span className="text-ink-muted text-xs">
               {slot.pwSlotId ? `Linked to grid slot ${slot.pwSlotId}` : "Not linked to the grid"}
             </span>
+            <Link href={`/physical-wall/admin/wallos/slot/${slot.id}`} className="text-small underline underline-offset-4">
+              QR label
+            </Link>
             <form action={deleteAction}>
               <input type="hidden" name="id" value={slot.id} />
               <SubmitButton variant="danger">Delete</SubmitButton>
