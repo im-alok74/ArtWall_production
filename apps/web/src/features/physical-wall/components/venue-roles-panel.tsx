@@ -7,6 +7,7 @@ import { FormStatus, inputClass, SubmitButton } from "@/features/physical-wall/c
 import { grantVenueRoleByEmail, revokeVenueRole, type VenueRoleAssignment } from "@/features/wallos/venue-roles";
 
 const ROLE_LABEL: Record<string, string> = {
+  venue_owner: "Venue Owner",
   wall_manager: "Wall Manager",
   wall_consultant: "Wall Consultant",
 };
@@ -49,6 +50,7 @@ export function VenueRolesPanel({ venueId, assignments }: { venueId: string; ass
         <select name="role" aria-label="Role" defaultValue="wall_manager" className={`${inputClass} h-9`}>
           <option value="wall_manager">Wall Manager</option>
           <option value="wall_consultant">Wall Consultant</option>
+          <option value="venue_owner">Venue Owner</option>
         </select>
         <SubmitButton>Grant</SubmitButton>
       </form>

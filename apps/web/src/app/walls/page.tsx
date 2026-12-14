@@ -59,6 +59,12 @@ export default async function WallsPage({ searchParams }: PageProps<"/walls">) {
         Cafés, restaurants, hotels and galleries with wall space. Pick a city,
         see what a slot costs, and book the one you want.
       </p>
+      <p className="text-ink-muted mt-2 text-sm">
+        Own a café, hotel or office with empty walls?{" "}
+        <Link href="/venue/register" className="text-ink underline underline-offset-4">
+          List your walls
+        </Link>
+      </p>
 
       <form
         method="get"

@@ -371,10 +371,11 @@ export class NotAuthorisedAdminRoleError extends Error {
  * admin is not a party to a venue's own staffing. Admin surfaces keep using
  * `requireAdminRole("venue_admin")`; these are for the venue-side actors.
  */
-export const VENUE_ROLES = ["wall_manager", "wall_consultant"] as const;
+export const VENUE_ROLES = ["venue_owner", "wall_manager", "wall_consultant"] as const;
 export type VenueRoleName = (typeof VENUE_ROLES)[number];
 
 export const VENUE_ROLE_DISPLAY_NAMES: Record<VenueRoleName, string> = {
+  venue_owner: "Venue Owner",
   wall_manager: "Wall Manager",
   wall_consultant: "Wall Consultant",
 };

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { recordAudit } from "@/features/physical-wall/audit";
-import { requireAdminRole, VENUE_ROLES } from "@/features/physical-wall/authorize";
+import { requireAdminRole, VENUE_ROLE_DISPLAY_NAMES, VENUE_ROLES } from "@/features/physical-wall/authorize";
 import {
   type ActionState,
   fail,
@@ -68,7 +68,7 @@ export async function grantVenueRoleByEmail(_previous: ActionState, formData: Fo
     });
     revalidatePath(ADMIN_WALLOS_PATH);
     revalidatePath("/wall-manager");
-    return ok(`${email} can now act as ${role === "wall_manager" ? "Wall Manager" : "Wall Consultant"} for ${venues[0].name}.`);
+    return ok(`${email} can now act as ${VENUE_ROLE_DISPLAY_NAMES[role]} for ${venues[0].name}.`);
   } catch (error) {
     return error instanceof PreconditionError ? fail(error.message) : fail("That didn't work. The error has been logged.");
   }
