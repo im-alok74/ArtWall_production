@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+
+// Without its own title a 404 tab read "ArtWall | Art lives on the wall.",
+// the same as the home page.
+export const metadata: Metadata = { title: "Page not found", robots: { index: false } };
 
 /**
  * A lost page, treated as a blank canvas rather than an error.
