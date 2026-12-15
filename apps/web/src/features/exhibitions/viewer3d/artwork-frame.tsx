@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useRef, useState } from "react";
+import { Component, Suspense, useRef, useState, type ReactNode } from "react";
 import { Html, useTexture } from "@react-three/drei";
 import type { ThreeEvent } from "@react-three/fiber";
 
@@ -22,6 +22,25 @@ import type { Placement } from "@/features/exhibitions/viewer3d/templates";
 function TexturedMaterial({ url }: { url: string }) {
   const texture = useTexture(url);
   return <meshStandardMaterial map={texture} toneMapped={false} />;
+}
+
+/**
+ * A picture that fails to load (a 404, a blocked or slow CDN, a revoked
+ * asset) makes `useTexture` throw. Without a boundary that error climbs out
+ * of the canvas and the whole page lands on the route error screen, so one
+ * bad image took the exhibition page (and a virtual building) down with it.
+ * Caught here, it costs only that one frame, which keeps its blank canvas.
+ */
+class TextureBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
 }
 
 /**
@@ -97,9 +116,11 @@ export function ArtworkFrame({
       >
         <planeGeometry args={[1.5, 1.1]} />
         {imageUrl ? (
-          <Suspense fallback={<meshStandardMaterial color="#e5e5e5" />}>
-            <TexturedMaterial url={fullSrc(imageUrl, 800)} />
-          </Suspense>
+          <TextureBoundary fallback={<meshStandardMaterial color="#e5e5e5" />}>
+            <Suspense fallback={<meshStandardMaterial color="#e5e5e5" />}>
+              <TexturedMaterial url={fullSrc(imageUrl, 800)} />
+            </Suspense>
+          </TextureBoundary>
         ) : (
           <meshStandardMaterial color="#e5e5e5" />
         )}

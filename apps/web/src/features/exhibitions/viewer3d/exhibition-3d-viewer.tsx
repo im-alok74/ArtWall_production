@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
@@ -60,8 +60,11 @@ export function Exhibition3DViewer({
   defaultTemplate = "rectangular-room",
   defaultStyle = DEFAULT_STYLE,
   onSelectArtwork,
+  fallback,
 }: {
   artworks: ViewerArtwork[];
+  /** Shown under the notice when this device can't do WebGL (the 2D list). */
+  fallback?: ReactNode;
   defaultTemplate?: ExhibitionTemplate;
   defaultStyle?: ExhibitionStyle;
   onSelectArtwork?: (id: string) => void;
@@ -78,10 +81,13 @@ export function Exhibition3DViewer({
 
   if (!webglOk) {
     return (
-      <p className="text-ink-muted rounded-md border border-dashed p-6 text-sm">
-        Your browser doesn&rsquo;t support 3D viewing. Showing the gallery list
-        below instead.
-      </p>
+      <div className="flex flex-col gap-6">
+        <p className="text-ink-muted rounded-md border border-dashed p-6 text-sm">
+          Your browser doesn&rsquo;t support 3D viewing. Showing the gallery
+          list below instead.
+        </p>
+        {fallback}
+      </div>
     );
   }
 
