@@ -171,17 +171,20 @@ export default async function ArtistProfilePage({
               />
             </div>
           </div>
-          <div className="bg-muted relative aspect-square overflow-hidden rounded-full">
+          {/* On a phone the portrait sits above the name at a small size; it
+              used to fall below the verification panels as a full-width
+              circle. From lg it is the 15rem column on the right again. */}
+          <div className="bg-muted relative order-first aspect-square size-24 overflow-hidden rounded-full lg:order-none lg:size-auto lg:w-full">
             {profile.avatarUrl ? (
               <Image
                 src={profile.avatarUrl}
                 alt={`Portrait of ${profile.displayName}`}
                 fill
                 className="object-cover"
-                sizes="240px"
+                sizes="(min-width: 1024px) 240px, 96px"
               />
             ) : (
-              <div className="font-heading text-numeral text-hairline flex h-full items-center justify-center">
+              <div className="font-heading lg:text-numeral text-hairline flex h-full items-center justify-center text-4xl">
                 {profile.displayName.slice(0, 1)}
               </div>
             )}

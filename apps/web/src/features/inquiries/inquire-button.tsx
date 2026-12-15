@@ -34,7 +34,7 @@ export function InquireButton({
 }) {
   if (!viewerName) {
     return (
-      <Link href={signInHref} className="studio-button">
+      <Link href={signInHref} className="studio-button studio-button-secondary w-full sm:w-auto">
         Inquire about work
       </Link>
     );
@@ -92,7 +92,7 @@ function InquireModal({
 
   return (
     <>
-      <button type="button" className="studio-button" onClick={() => setOpen(true)}>
+      <button type="button" className="studio-button studio-button-secondary w-full sm:w-auto" onClick={() => setOpen(true)}>
         Inquire about work
       </button>
 
