@@ -109,6 +109,11 @@ export const features = {
 /**
  * Where a person lands after signing in when no callback was requested.
  *
+ * /start (src/app/start/page.tsx) sends each person on by role and persona:
+ * admins to the admin shell, artists to /studio, buyers and curators where
+ * /welcome sends them. The note below is about the root layout's takeover,
+ * which still applies on every other page.
+ *
  * This is deliberately role-blind — an admin or team-member account signing
  * in still gets sent here first, same as everyone else. src/app/layout.tsx's
  * session-wide admin-shell takeover (FE-3.19) then redirects any such
@@ -118,4 +123,4 @@ export const features = {
  * met without this constant, or auth-form.tsx, needing to know about roles
  * at all.
  */
-export const POST_AUTH_DESTINATION = features.studio ? "/studio" : "/join";
+export const POST_AUTH_DESTINATION = features.studio ? "/start" : "/join";
