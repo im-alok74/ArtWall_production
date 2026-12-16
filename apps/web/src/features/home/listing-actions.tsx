@@ -56,7 +56,7 @@ export function ListingActions({
     <div className="mt-1 flex items-center justify-between gap-3 text-xs">
       {buyable ? (
         signedIn ? (
-          <AddToCartButtons artworkId={item.id} />
+          <AddToCartButtons artworkId={item.id} compact />
         ) : (
           <Link
             href={`/sign-in?callbackUrl=${next}`}

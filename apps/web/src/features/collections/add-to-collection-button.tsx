@@ -54,8 +54,8 @@ export function AddToCollectionButton({ artworkId }: { artworkId: string }) {
   }
 
   return (
-    <div className="relative inline-block">
-      <button type="button" className="studio-button" onClick={() => (open ? setOpen(false) : openPicker())}>
+    <div className="relative block sm:inline-block">
+      <button type="button" className="studio-button studio-button-secondary w-full sm:w-auto" onClick={() => (open ? setOpen(false) : openPicker())}>
         + Add to Collection
       </button>
       {open && (
