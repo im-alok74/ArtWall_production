@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
@@ -229,6 +230,14 @@ export default async function VerifyPage({
           <p className="text-ink-muted mt-3 text-sm">
             Not anchored on-chain. This certificate is an authentic ArtWall record,
             but it has not been minted as an NFT yet.
+          </p>
+        )}
+        {/* Bible §8 /provenance/:tokenId: the §A13-masked public record of a minted token. */}
+        {cert.anchored && cert.tokenId && (cert.status === "minted" || cert.status === "revoked") && (
+          <p className="mt-3 text-sm">
+            <Link href={`/provenance/${cert.tokenId}`} className="underline">
+              Public provenance record for token #{cert.tokenId}
+            </Link>
           </p>
         )}
       </section>
