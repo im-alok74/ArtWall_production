@@ -98,6 +98,8 @@ describe("editing and deleting a work", () => {
 
   it("refuses a price outside ₹500 to ₹50,00,000 (Bible §A4)", async () => {
     const a = await seller();
+    // A public work needs an image to pass the publish gate.
+    await q(`update artworks set "imageUrl" = 'https://example.com/old.jpg' where id = $1`, [a.art]);
     actAs(a.user);
     for (const price of ["499", "5000001"]) {
       const result = await updateArtwork(a.art, { ...input, price });
