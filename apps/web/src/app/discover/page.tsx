@@ -8,6 +8,7 @@ import {
   categoryLabel,
 } from "@/features/marketplace/categories";
 import { formatINR } from "@/features/physical-wall/money";
+import { FilterDisclosure } from "@/features/marketplace/components/filter-disclosure";
 
 // Catalogue cache (PERF-2.06), keyed by the filters + cursor. Shorter window:
 // the key space is open-ended (free-text q), so entries should age out.
@@ -91,6 +92,12 @@ export default async function DiscoverPage({
           maxLength={Q_MAX}
           className="border-hairline min-h-11 w-full rounded-md border bg-transparent px-4 py-2 text-base sm:w-auto sm:min-w-72 sm:text-sm"
         />
+        <FilterDisclosure
+          activeCount={
+            [medium, category, params.min, params.max, params.certified, params.onwall].filter(Boolean).length +
+            (sort === "recent" ? 0 : 1)
+          }
+        >
         <input
           name="medium"
           placeholder="Medium (e.g. oil)"
@@ -153,9 +160,10 @@ export default async function DiscoverPage({
           <input type="checkbox" name="onwall" value="1" defaultChecked={params.onwall === "1"} />
           On exhibition
         </label>
+        </FilterDisclosure>
         <button
           type="submit"
-          className="bg-ink text-paper min-h-11 w-full rounded-md px-6 py-2 text-base sm:w-auto sm:text-sm"
+          className="bg-ink text-paper min-h-11 flex-1 rounded-md px-6 py-2 text-base sm:w-auto sm:flex-none sm:text-sm"
         >
           Search
         </button>

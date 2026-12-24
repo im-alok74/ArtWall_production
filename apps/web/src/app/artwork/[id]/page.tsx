@@ -238,7 +238,7 @@ export default async function ArtworkDetailPage({
             <p className="text-ink-muted mt-4 text-sm">{buy.message}</p>
           )}
 
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-center">
             <InquireButton
               artworkId={artwork.id}
               artworkTitle={artwork.title}
