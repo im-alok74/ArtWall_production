@@ -13,6 +13,7 @@ import { db } from "@/lib/db/index";
 import { artworkDeclarations, artworks, orderItems, provenanceEvents } from "@/lib/db/schema";
 import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { toPaise } from "@/features/physical-wall/money";
+import { ARTWORK_PRICE_RANGE_MESSAGE, isArtworkPriceInRange } from "@/features/artworks/price-bounds";
 import { canPublishArtwork } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
 import { DECLARATION_VERSION } from "@/features/artworks/declaration";
@@ -129,16 +130,15 @@ const artworkSchema = z.object({
     .union([z.enum(ARTWORK_CATEGORIES), z.literal("")])
     .optional()
     .transform((value) => value || null),
-  /** Rupees as typed -> integer paise. Blank = price on request (null). */
-  // ponytail: price_paise is int4, so ₹2 crore is the ceiling; move to bigint if that bites.
+  /** Rupees as typed -> integer paise. Blank = price on request (null). Bible §A4: ₹500 to ₹50,00,000. */
   price: z
     .union([z.string(), z.number()])
     .optional()
     .transform((value, ctx) => {
       if (value === undefined || String(value).trim() === "") return null;
       const paise = toPaise(value);
-      if (paise === null || paise > 2_000_000_000) {
-        ctx.addIssue({ code: "custom", message: "Enter a price between ₹0 and ₹2,00,00,000." });
+      if (paise === null || !isArtworkPriceInRange(paise)) {
+        ctx.addIssue({ code: "custom", message: ARTWORK_PRICE_RANGE_MESSAGE });
         return z.NEVER;
       }
       return paise;
