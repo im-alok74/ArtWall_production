@@ -18,6 +18,8 @@ import { relatedArtworks } from "@/features/marketplace/related";
 import { ArtworkTabs } from "@/features/marketplace/artwork-tabs";
 import { ArtworkViewer } from "@/features/marketplace/artwork-viewer";
 import { purchasability } from "@/features/marketplace/purchasable";
+import { loadDemandStatus } from "@/features/demand/aggregate";
+import { DemandMeter } from "@/features/demand/demand-meter";
 import { ShareArtworkButton } from "@/features/marketplace/share-button";
 import { getDemandSignal } from "@/features/offers/actions";
 import { OfferPanel } from "@/features/offers/offer-panel";
@@ -134,28 +136,36 @@ export default async function ArtworkDetailPage({
   // only (count/range/recency — Bible §44, rule 40: never an individual buyer
   // or their exact offer); `canWrite` only draws the review form, the rule
   // itself is enforced in postReview and by the NOT NULL order_item_id FK.
-  const [social, comments, demand, reviews, canWriteReview] = await Promise.all([
+  // `demandStatus` is the Demand Engine's (§42-44): a public label and the
+  // sale boolean, never a score or threshold.
+  const [social, comments, demand, reviews, canWriteReview, demandStatus] = await Promise.all([
     getArtworkSocial(artwork.id),
     listComments(artwork.id),
     getDemandSignal(artwork.id),
     getArtworkReviews(artwork.id),
     canReview(artwork.id),
+    loadDemandStatus(artwork.id),
   ]);
 
   // §8.7: Buy Now only when the work is genuinely purchasable. This is the
   // same rule the cart and checkout enforce (features/orders/cart-rules.ts),
   // so the page cannot offer a purchase that checkout would then refuse.
-  // The demand-trigger phase is paused, so no work is demand-triggered: the
-  // threshold argument is left at its `false` default.
-  const buy = purchasability(artwork, viewerId, features.marketplaceCheckout);
+  // Patent Cluster 2: an exhibited work becomes buyable once its demand
+  // crossed the threshold. Only the boolean is passed (§44); it is the same
+  // `threshold_crossed_at` the cart and checkout check.
+  const buy = purchasability(artwork, viewerId, features.marketplaceCheckout, demandStatus.thresholdCrossed);
   const ownHold =
     !buy.buyable && buy.reason === "reserved" && viewerId
       ? await findOwnHold(viewerId, artwork.id).catch(() => null)
       : null;
   // Structured data must describe the work, not the viewer: the owner looking
   // at their own listing must not strip the Offer out of the page's JSON-LD.
-  const publiclyForSale = purchasability(artwork, null, features.marketplaceCheckout)
-    .buyable;
+  const publiclyForSale = purchasability(
+    artwork,
+    null,
+    features.marketplaceCheckout,
+    demandStatus.thresholdCrossed
+  ).buyable;
 
   // `callbackUrl` and not `next`: that is the param /sign-in reads on this
   // branch, and it goes through the existing safeCallback open-redirect check.
@@ -199,6 +209,8 @@ export default async function ArtworkDetailPage({
           {artwork.pricePaise != null && (
             <p className="mt-4 text-xl font-medium">{formatINR(artwork.pricePaise)}</p>
           )}
+
+          <DemandMeter label={demandStatus.label} />
 
           {linkedTag && (
             <p className="border-hairline text-ink-muted mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs">
@@ -260,7 +272,7 @@ export default async function ArtworkDetailPage({
               demand={demand}
               signedIn={viewerId !== null}
               isOwner={viewerId === artwork.ownerId}
-              forSale={purchasability(artwork, null, true).buyable}
+              forSale={purchasability(artwork, null, true, demandStatus.thresholdCrossed).buyable}
             />
           )}
 

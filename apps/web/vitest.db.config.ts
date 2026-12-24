@@ -37,6 +37,8 @@ const STAND_INS = {
   PHYSICAL_WALL_ENABLED: "true",
   // Marketplace checkout is off by default everywhere; the db suite exercises it.
   MARKETPLACE_CHECKOUT_ENABLED: "true",
+  // Patent Cluster 2: the demand-triggered sale is off by default; the suite exercises it.
+  DEMAND_TRIGGERED_SALE_ENABLED: "true",
   // BC-3.11: createTag's 'qr' path signs every QR token with this KMS-held
   // Ed25519 seed (qr-signing.ts refuses to run with none set, by design —
   // never a hardcoded fallback in app code). A fixed 32-byte hex stand-in is
