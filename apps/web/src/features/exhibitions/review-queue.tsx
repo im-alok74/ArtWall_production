@@ -17,6 +17,7 @@ const STAGE_LABEL: Record<string, string> = {
   approved: "Approved, not scheduled",
   scheduled: "Scheduled",
   installing: "Installing",
+  review: "Paused, owner asks to go live again",
 };
 
 export function ExhibitionReviewQueue({ items, slots }: { items: ReviewQueueItem[]; slots: SlotOption[] }) {
@@ -82,6 +83,18 @@ function QueueCard({ item, slots }: { item: ReviewQueueItem; slots: SlotOption[]
             </select>
           )}
           <SubmitButton>Schedule</SubmitButton>
+          <FormStatus state={advanceState} />
+        </form>
+      )}
+
+      {item.status === "review" && (
+        <form action={advanceAction} className="mt-4 flex flex-wrap items-center gap-2">
+          <input type="hidden" name="exhibitionId" value={item.id} />
+          <input type="hidden" name="to" value="published" />
+          <p className="text-ink-muted w-full text-sm">
+            This show was paused (a binding, chain or content problem). Going live checks every work again.
+          </p>
+          <SubmitButton>Approve, live again</SubmitButton>
           <FormStatus state={advanceState} />
         </form>
       )}

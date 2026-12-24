@@ -10,7 +10,7 @@ import {
   endExhibition,
   publishExhibition,
 } from "@/features/exhibitions/actions";
-import { submitExhibitionForReview, withdrawExhibition } from "@/features/exhibitions/review";
+import { requestExhibitionResume, submitExhibitionForReview, withdrawExhibition } from "@/features/exhibitions/review";
 import type { Decision } from "@/features/policy/engine";
 import { REASON_COPY } from "@/features/policy/reason-codes";
 
@@ -224,7 +224,21 @@ export function ExhibitionControls({
           Withdraw submission
         </button>
       )}
-      {(status === "published" || status === "paused") && (
+      {status === "paused" && kind !== "virtual" && (
+        <button
+          type="button"
+          className="border-studio-border text-studio-ink self-start rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-60"
+          disabled={pending}
+          title="Once the binding or chain record is fixed, ArtWall's curators check the show before it goes live again."
+          onClick={() => run(() => requestExhibitionResume(exhibitionId), "Could not ask to go live again.")}
+        >
+          {pending ? "Working…" : "Ask to go live again"}
+        </button>
+      )}
+      {status === "review" && (
+        <p className="text-studio-muted text-sm">Waiting for ArtWall&rsquo;s curators to put it live again.</p>
+      )}
+      {(status === "published" || status === "paused" || status === "review") && (
         <button
           type="button"
           className="border-studio-border text-studio-ink self-start rounded-xl border px-3 py-2 text-sm font-semibold disabled:opacity-60"
