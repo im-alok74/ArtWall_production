@@ -12,6 +12,7 @@ import {
 } from "@/features/orders/fulfilment";
 import { attempt, inTransaction, parseInput, PreconditionError, type Result } from "@/features/physical-wall/actions/shared";
 import { recordAuditIn } from "@/features/physical-wall/audit";
+import { requireAdminStepUp } from "@/features/physical-wall/authorize";
 
 /**
  * Buyer, seller and Finance actions on a seller sub-order. Each is scoped to
@@ -130,6 +131,8 @@ export async function adminRefundOrder(raw: unknown): Promise<Result<{ full: boo
   return attempt("adminRefundOrder", async () => {
     const input = parseInput(adminRefundInput, raw);
     const admin = await requireFinance();
+    // Bible §106 step-up: a refund moves money.
+    requireAdminStepUp(admin);
     const r = await refundSellerOrder({
       sellerOrderId: input.sellerOrderId,
       amountPaise: input.amountPaise,
@@ -165,6 +168,8 @@ export async function markPayoutPaid(raw: unknown): Promise<Result<null>> {
   return attempt("markPayoutPaid", async () => {
     const input = parseInput(payoutInput, raw);
     const admin = await requireFinance();
+    // Bible §106 step-up: money leaves the platform.
+    requireAdminStepUp(admin);
     await inTransaction(async (client) => {
       const p = await client.query<{ payee_user_id: string; status: string; amount_paise: number }>(
         `select payee_user_id, status, amount_paise from payouts where id = $1 for update`,

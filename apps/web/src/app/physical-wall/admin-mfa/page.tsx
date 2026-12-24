@@ -23,6 +23,8 @@ export const dynamic = "force-dynamic";
 export default async function AdminMfaPage({ searchParams }: PageProps<"/physical-wall/admin-mfa">) {
   const params = await searchParams;
   const next = safeAdminNext(typeof params.next === "string" ? params.next : null);
+  // Bible §106 step-up: ?fresh=1 asks for a new code even on a verified session.
+  const fresh = params.fresh === "1";
 
   const actor = await getActor();
   if (!actor) redirect(`/sign-in?callbackUrl=${encodeURIComponent(`${ADMIN_MFA_PATH}?next=${encodeURIComponent(next)}`)}`);
@@ -35,7 +37,7 @@ export default async function AdminMfaPage({ searchParams }: PageProps<"/physica
         The admin area needs two-factor sign-in. You are signed in as {actor.email}.
       </p>
       <div className="mt-8">
-        <AdminMfaPanel next={next} mode="step-up" />
+        <AdminMfaPanel next={next} mode="step-up" fresh={fresh} />
       </div>
     </div>
   );

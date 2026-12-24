@@ -1,10 +1,14 @@
 import "server-only";
 
+import { clientAddress } from "@artwall/ratelimit";
 import { ROLES, roleSatisfies, type Role } from "@artwall/security";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { features } from "@/config/site";
 import { ADMIN_MFA_PATH, adminMfaGate, adminMfaRequired } from "@/features/admin-mfa/gate";
+import { adminIpAllowlist, ipAllowed } from "@/features/admin-mfa/ip-allowlist";
+import { stepUpGate } from "@/features/admin-mfa/step-up";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import { getSql } from "@/lib/db";
 
@@ -195,6 +199,11 @@ export async function requireRolePage(
   if (!hasRole(actor, required)) {
     redirect("/physical-wall");
   }
+  // Bible §106 IP allowlisting: from an address outside ADMIN_IP_ALLOWLIST the
+  // admin area looks the same as it does to a non-admin.
+  if (required === "admin" && !(await adminIpOk())) {
+    redirect("/physical-wall");
+  }
   // Bible §106: with ADMIN_MFA_REQUIRED on, an admin page needs an aal2
   // session. Sent to enrol or enter a code, then straight back.
   if (needsAdminStepUp(actor, required)) {
@@ -206,6 +215,61 @@ export async function requireRolePage(
 /** Bible §106: an admin-level check, with MFA required, and the session is not aal2. */
 function needsAdminStepUp(actor: Actor, required: Role): boolean {
   return required === "admin" && adminMfaGate({ required: adminMfaRequired(), aal: actor.aal }) === "step_up";
+}
+
+/**
+ * Bible §106: is this request's address on ADMIN_IP_ALLOWLIST? Always true
+ * while the list is unset, and the request headers are only read once a list
+ * is configured.
+ */
+async function adminIpOk(): Promise<boolean> {
+  const list = adminIpAllowlist();
+  if (list.kind === "open") return true;
+  if (list.invalid.length > 0) {
+    console.error(`[admin] ADMIN_IP_ALLOWLIST has ${list.invalid.length} entr${list.invalid.length === 1 ? "y" : "ies"} that did not parse; they are ignored.`);
+  }
+  const ip = clientAddress(await headers());
+  if (ipAllowed(ip, list)) return true;
+  console.warn("[admin] Admin access refused: address not on ADMIN_IP_ALLOWLIST.");
+  return false;
+}
+
+/** An admin action from an address outside ADMIN_IP_ALLOWLIST (Bible §106). */
+export class AdminIpNotAllowedError extends NotAuthorisedError {
+  constructor() {
+    super("admin");
+    this.message = "Admin actions are not allowed from this network.";
+    this.name = "AdminIpNotAllowedError";
+  }
+}
+
+/**
+ * A sensitive admin action refused because the last two-factor code is more
+ * than a few minutes old (Bible §106 step-up). A NotAuthorisedError, so the
+ * action's error handling shows this message.
+ */
+export class AdminStepUpRequiredError extends NotAuthorisedError {
+  constructor() {
+    super("admin");
+    this.message =
+      "This action needs a fresh two-factor check. Open Two-factor in the admin menu, choose Verify again, enter a new code, then try again.";
+    this.name = "AdminStepUpRequiredError";
+  }
+}
+
+/**
+ * Bible §106 step-up: call in a sensitive admin action (money out, refunds,
+ * royalty receivers, admin role changes) right after its role check and
+ * before it changes anything. With ADMIN_MFA_REQUIRED on, the session must
+ * have entered a TOTP code in the last 10 minutes; off, it does nothing.
+ */
+export function requireAdminStepUp(actor: Pick<SessionUser, "mfaVerifiedAt">): void {
+  const verdict = stepUpGate({
+    required: adminMfaRequired(),
+    verifiedAt: actor.mfaVerifiedAt,
+    nowSeconds: Math.floor(Date.now() / 1000),
+  });
+  if (verdict !== "ok") throw new AdminStepUpRequiredError();
 }
 
 /**
@@ -262,6 +326,8 @@ export async function requireRole(required: Role): Promise<Actor> {
   requirePhysicalWallEnabled();
   const actor = await getActor();
   if (!hasRole(actor, required)) throw new NotAuthorisedError(required);
+  // Bible §106 IP allowlisting, for actions as well as pages.
+  if (required === "admin" && !(await adminIpOk())) throw new AdminIpNotAllowedError();
   // Bible §106: the same gate as the pages, so an admin action cannot be
   // called directly to get around the two-factor step.
   if (needsAdminStepUp(actor as Actor, required)) throw new AdminMfaRequiredError();

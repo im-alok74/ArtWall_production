@@ -3,6 +3,7 @@ import "server-only";
 import { redirect } from "next/navigation";
 
 import { parseAal, type AssuranceLevel } from "@/features/admin-mfa/gate";
+import { parseTotpVerifiedAt } from "@/features/admin-mfa/step-up";
 import { createClient } from "@/lib/supabase/server";
 
 export interface SessionUser {
@@ -15,6 +16,12 @@ export interface SessionUser {
    * has entered a code from an enrolled TOTP factor this session (Bible §106).
    */
   aal?: AssuranceLevel | null;
+  /**
+   * When this session last entered a TOTP code (unix seconds), from the
+   * verified JWT's `amr` claim. Sensitive admin actions need it to be recent
+   * (Bible §106 step-up, features/admin-mfa/step-up.ts).
+   */
+  mfaVerifiedAt?: number | null;
 }
 
 /**
@@ -46,6 +53,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       sub?: string;
       email?: string;
       aal?: unknown;
+      amr?: unknown;
       user_metadata?: { name?: string; full_name?: string; avatar_url?: string };
     };
     if (!claims.sub) return null;
@@ -59,6 +67,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       email: claims.email ?? "",
       image: metadata.avatar_url ?? null,
       aal: parseAal(claims.aal),
+      mfaVerifiedAt: parseTotpVerifiedAt(claims.amr),
     };
   } catch (error) {
     // Next signals "this render is dynamic" and "this render is bailing out"

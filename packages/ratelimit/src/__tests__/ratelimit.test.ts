@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   POLICIES,
   checkRateLimit,
+  clientAddress,
+  clientIp,
   configureRateLimit,
   getPolicy,
   limit,
@@ -180,5 +182,30 @@ describe("hashKey", () => {
   it("never returns the input", () => {
     process.env.SERVER_SECRET = "secret-one-32-characters-long!!!!";
     expect(hashKey("a@b.com")).not.toContain("a@b.com");
+  });
+});
+
+describe("client address", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("off Vercel, trusts only the rightmost x-forwarded-for hop, in full", () => {
+    vi.stubEnv("VERCEL", "");
+    const h = new Headers({ "x-forwarded-for": "6.6.6.6, 2001:db8:1:2:3:4:5:6" });
+    expect(clientAddress(h)).toBe("2001:db8:1:2:3:4:5:6");
+    // The rate-limit key is the same address bucketed to its /64.
+    expect(clientIp(h)).toBe("2001:db8:1:2::/64");
+  });
+
+  it("on Vercel, reads the edge's own header", () => {
+    vi.stubEnv("VERCEL", "1");
+    expect(clientAddress(new Headers({ "x-vercel-forwarded-for": "203.0.113.7", "x-forwarded-for": "6.6.6.6" }))).toBe("203.0.113.7");
+  });
+
+  it("is null when no header carries an address", () => {
+    vi.stubEnv("VERCEL", "");
+    expect(clientAddress(new Headers())).toBeNull();
+    expect(clientIp(new Headers())).toBe("unknown");
   });
 });

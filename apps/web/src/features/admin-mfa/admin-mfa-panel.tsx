@@ -9,7 +9,7 @@ type Phase =
   | { kind: "none" } // no verified factor yet
   | { kind: "enrolling"; factorId: string; qrCode: string; secret: string }
   | { kind: "challenge"; factorId: string } // a factor exists, this session is aal1
-  | { kind: "done" }; // this session is aal2
+  | { kind: "done"; factorId: string }; // this session is aal2
 
 /**
  * Bible §106: enrol a TOTP authenticator, or enter a code from one, through
@@ -19,8 +19,12 @@ type Phase =
  * reads from the verified JWT on the next request.
  *
  * `next` has already been checked by the server page (safeAdminNext).
+ *
+ * `fresh` asks for a new code even when the session is already aal2: the
+ * step-up check for sensitive admin actions (step-up.ts) wants a code from
+ * the last few minutes, and verifying again moves that time forward.
  */
-export function AdminMfaPanel({ next, mode }: { next: string; mode: "step-up" | "manage" }) {
+export function AdminMfaPanel({ next, mode, fresh = false }: { next: string; mode: "step-up" | "manage"; fresh?: boolean }) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -42,13 +46,13 @@ export function AdminMfaPanel({ next, mode }: { next: string; mode: "step-up" | 
       }
       const verified = (factors?.all ?? []).find((f) => f.factor_type === "totp" && f.status === "verified");
       if (!verified) setPhase({ kind: "none" });
-      else if (level?.currentLevel === "aal2") setPhase({ kind: "done" });
+      else if (level?.currentLevel === "aal2" && !fresh) setPhase({ kind: "done", factorId: verified.id });
       else setPhase({ kind: "challenge", factorId: verified.id });
     })();
     return () => {
       live = false;
     };
-  }, []);
+  }, [fresh]);
 
   async function startEnrol() {
     setBusy(true);
@@ -99,7 +103,7 @@ export function AdminMfaPanel({ next, mode }: { next: string; mode: "step-up" | 
       // A full navigation, so the server reads the upgraded session cookie.
       window.location.assign(next);
     } else {
-      setPhase({ kind: "done" });
+      setPhase({ kind: "done", factorId });
     }
   }
 
@@ -180,6 +184,19 @@ export function AdminMfaPanel({ next, mode }: { next: string; mode: "step-up" | 
       {phase.kind === "done" && (
         <div className="flex flex-col gap-2">
           <p className="text-sm">Two-factor sign-in is set up, and this session is verified.</p>
+          <p className="text-ink-muted text-sm leading-6">
+            Once two-factor is required, paying out, refunds, royalty approvals and admin role changes ask for a code from the last 10 minutes.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              if (phase.kind === "done") setPhase({ kind: "challenge", factorId: phase.factorId });
+            }}
+            className="self-start text-sm underline"
+          >
+            Verify again
+          </button>
           {mode === "step-up" && (
             <a href={next} className="text-sm underline">
               Continue

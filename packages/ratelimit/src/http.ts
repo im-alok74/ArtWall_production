@@ -14,6 +14,17 @@ import type { LimitResult, RateLimitResult } from "./limiter";
  * the full address would let them rotate through 2^64 identities.
  */
 export function clientIp(h: Headers): string {
+  const ip = clientAddress(h);
+  if (!ip) return "unknown";
+  return ip.includes(":") ? ipv6Prefix64(ip) : ip;
+}
+
+/**
+ * The full client address, read from the same trusted header as `clientIp`
+ * but not bucketed, or null when no header carries one. For checks that need
+ * the exact address (an admin IP allowlist), not a rate-limit key.
+ */
+export function clientAddress(h: Headers): string | null {
   let ip: string | undefined;
   if (process.env.VERCEL) {
     ip = (h.get("x-vercel-forwarded-for") ?? h.get("x-real-ip") ?? h.get("x-forwarded-for"))
@@ -24,8 +35,7 @@ export function clientIp(h: Headers): string {
       h.get("x-forwarded-for")?.split(",").map((s) => s.trim()).filter(Boolean).at(-1) ??
       h.get("x-real-ip")?.trim();
   }
-  if (!ip) return "unknown";
-  return ip.includes(":") ? ipv6Prefix64(ip) : ip;
+  return ip ? ip : null;
 }
 
 function ipv6Prefix64(ip: string): string {
