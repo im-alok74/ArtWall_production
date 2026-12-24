@@ -75,6 +75,54 @@ describe("the 50% minimum", () => {
   });
 });
 
+describe("whether the work can take an offer (canCreateOffer)", () => {
+  const lastDecision = (artworkId: string) =>
+    q<{ allowed: boolean; reasons: string[] }>(
+      `select allowed, reasons from policy_decisions where gate = 'canCreateOffer' and subject_id = $1 order by decided_at desc limit 1`,
+      [artworkId]
+    );
+
+  it("refuses a sold or reserved work before looking at the amount, and logs the decision", async () => {
+    const { buyer, artworkId } = await scene();
+    actAs(buyer);
+    for (const status of ["sold", "reserved"]) {
+      await q(`update artworks set status = $2 where id = $1`, [artworkId, status]);
+      // Even a below-floor amount gets the availability answer: the gate runs first.
+      expect(await makeOffer({ artworkId, amountPaise: 10_000, validityDays: 7 })).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("sold or reserved"),
+      });
+      expect(await lastDecision(artworkId)).toEqual([{ allowed: false, reasons: ["NOT_AVAILABLE"] }]);
+    }
+    expect(await q(`select 1 from artwork_offers where artwork_id = $1`, [artworkId])).toHaveLength(0);
+  });
+
+  it("refuses an unlisted work and the owner's own work with their own messages", async () => {
+    const { artist, buyer, artworkId } = await scene();
+    actAs(artist);
+    expect(await makeOffer({ artworkId, amountPaise: 60_000, validityDays: 7 })).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("your own work"),
+    });
+    expect(await lastDecision(artworkId)).toEqual([{ allowed: false, reasons: ["OWN_ARTWORK"] }]);
+
+    await q(`update artworks set "isPublic" = false where id = $1`, [artworkId]);
+    actAs(buyer);
+    expect(await makeOffer({ artworkId, amountPaise: 60_000, validityDays: 7 })).toMatchObject({
+      ok: false,
+      error: "That artwork is not available.",
+    });
+    expect(await lastDecision(artworkId)).toEqual([{ allowed: false, reasons: ["ARTWORK_NOT_PUBLISHED"] }]);
+  });
+
+  it("logs an allowed decision when the offer goes through", async () => {
+    const { buyer, artworkId } = await scene();
+    actAs(buyer);
+    expect((await makeOffer({ artworkId, amountPaise: 60_000, validityDays: 7 })).ok).toBe(true);
+    expect(await lastDecision(artworkId)).toEqual([{ allowed: true, reasons: [] }]);
+  });
+});
+
 describe("validity windows", () => {
   it("stores the chosen window as a real expiry", async () => {
     const { buyer, artworkId } = await scene();

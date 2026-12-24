@@ -10,6 +10,8 @@ import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import { notBlocked } from "@/features/marketplace/not-blocked";
 import { purchasability } from "@/features/marketplace/purchasable";
+import { canCreateOffer, type ReasonCode } from "@/features/policy/engine";
+import { logPolicyDecision } from "@/features/policy/log";
 import { notifyUser } from "@/features/physical-wall/notifications";
 import {
   attempt,
@@ -108,6 +110,23 @@ async function closeThread(threadId: string, status: "accepted" | "declined") {
 }
 
 /**
+ * What a buyer is told when canCreateOffer refuses. A blocked or hidden work
+ * gets the same sentence as a missing one, so the refusal does not confirm a
+ * work exists that the buyer cannot see.
+ */
+const OFFER_REFUSAL_ORDER: [ReasonCode, string][] = [
+  ["ARTWORK_BLOCKED", "That artwork is not available."],
+  ["ARTWORK_NOT_PUBLISHED", "That artwork is not available."],
+  ["OWN_ARTWORK", "You cannot offer on your own work."],
+  ["NOT_AVAILABLE", "This work is sold or reserved, so it cannot take offers."],
+];
+
+function offerRefusal(reasons: ReasonCode[]): string {
+  const hit = OFFER_REFUSAL_ORDER.find(([code]) => reasons.includes(code));
+  return hit ? hit[1] : "That artwork is not available.";
+}
+
+/**
  * A buyer's opening offer.
  *
  * The asking price is read from the artwork and snapshotted on the row: the
@@ -133,13 +152,33 @@ export async function makeOffer(input: {
         status: artworks.status,
         exhibitionStatus: artworks.exhibitionStatus,
         isPublic: artworks.isPublic,
+        // A live staff block, read rather than filtered so the gate can see it.
+        blocked: sql<boolean>`not (${notBlocked})`,
       })
       .from(artworks)
-      .where(and(eq(artworks.id, parsed.artworkId), notBlocked))
+      .where(eq(artworks.id, parsed.artworkId))
       .limit(1);
+    if (!work) throw new PreconditionError(offerRefusal(["ARTWORK_NOT_PUBLISHED"]));
 
-    if (!work || !work.isPublic) throw new PreconditionError("That artwork is not available.");
-    if (work.ownerId === buyerId) throw new PreconditionError("You cannot offer on your own work.");
+    // Can this work take an offer at all? The PolicyEngine decides (§17 Part 1);
+    // the amount rules below only run once it says yes.
+    const offerorIsOwner = work.ownerId === buyerId;
+    const gate = canCreateOffer({
+      artworkBlocked: Boolean(work.blocked),
+      isPublished: work.isPublic,
+      availability: work.status,
+      offerorIsOwner,
+    });
+    await logPolicyDecision({
+      gate: "canCreateOffer",
+      subjectType: "artwork",
+      subjectId: parsed.artworkId,
+      actorId: buyerId,
+      decision: gate,
+      inputs: { blocked: Boolean(work.blocked), isPublic: work.isPublic, status: work.status, offerorIsOwner },
+    });
+    if (!gate.allow) throw new PreconditionError(offerRefusal(gate.reasons));
+
     if (work.pricePaise == null || work.pricePaise <= 0) {
       throw new PreconditionError("This work has no asking price, so it cannot take offers.");
     }

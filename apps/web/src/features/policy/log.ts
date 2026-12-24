@@ -19,7 +19,8 @@ export type Gate =
   | "canExhibit"
   | "canSecondarySell"
   | "canList"
-  | "canMint";
+  | "canMint"
+  | "canCreateOffer";
 
 export interface LogDecisionInput {
   gate: Gate;
