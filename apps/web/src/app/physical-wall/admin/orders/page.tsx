@@ -16,6 +16,26 @@ export const dynamic = "force-dynamic";
  * records the bank UTR). Read-heavy by design; the write actions are
  * audited and finance_admin-gated server-side (orders/actions/orders.ts).
  */
+/** Staff wording for the seller sub-order states (the raw enum read as code). */
+const SELLER_ORDER_STATUS: Record<string, string> = {
+  pending_payment: "Awaiting payment",
+  expired: "Expired",
+  cancelled: "Cancelled",
+  paid: "Paid, artist to accept",
+  processing: "Preparing",
+  shipped: "Shipped",
+  delivered: "Delivered",
+  completed: "Completed",
+  refund_pending: "Refund pending",
+  refunded: "Refunded",
+};
+
+const ESCROW_STATUS: Record<string, string> = {
+  held: "Held",
+  released: "Released",
+  refunded: "Refunded",
+};
+
 export default async function MarketplaceOrdersAdminPage() {
   if (!features.marketplaceCheckout) notFound();
   await requireAnyAdminRolePage(["finance_admin", "operations_admin"], "/physical-wall/admin/orders");
@@ -49,8 +69,9 @@ export default async function MarketplaceOrdersAdminPage() {
         {payouts.length === 0 ? (
           <p className="text-ink-muted mt-2 text-sm">Nothing owed yet.</p>
         ) : (
-          <table className="mt-3 w-full text-left text-sm">
-            <thead className="text-ink-muted text-xs uppercase">
+          <div className="border-hairline mt-3 overflow-x-auto rounded-md border">
+          <table className="w-full min-w-[44rem] text-left text-sm [&_td]:px-3 [&_th]:px-3">
+            <thead className="text-ink-muted text-xs whitespace-nowrap uppercase">
               <tr>
                 <th className="py-2">Order</th>
                 <th>Payee</th>
@@ -62,24 +83,26 @@ export default async function MarketplaceOrdersAdminPage() {
             <tbody>
               {payouts.map((p) => (
                 <tr key={p.id} className="border-hairline border-t">
-                  <td className="py-2">{p.orderNumber}</td>
+                  <td className="py-2 whitespace-nowrap">{p.orderNumber}</td>
                   <td>
                     {p.payeeName} ({p.payeeKind}){!p.identityVerified && <span className="text-destructive"> · identity not verified</span>}
                   </td>
-                  <td>{formatINR(p.amountPaise)}</td>
+                  <td className="whitespace-nowrap tabular-nums">{formatINR(p.amountPaise)}</td>
                   <td>{p.statusLabel}</td>
                   <td>{p.status === "owed" && <PayoutForm payoutId={p.id} identityVerified={p.identityVerified} />}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
 
       <section aria-label="Seller orders">
         <h2 className="font-heading text-card">Seller orders</h2>
-        <table className="mt-3 w-full text-left text-sm">
-          <thead className="text-ink-muted text-xs uppercase">
+        <div className="border-hairline mt-3 overflow-x-auto rounded-md border">
+        <table className="w-full min-w-[56rem] text-left text-sm [&_td]:px-3 [&_th]:px-3">
+          <thead className="text-ink-muted text-xs whitespace-nowrap uppercase">
             <tr>
               <th className="py-2">Order</th>
               <th>Artist</th>
@@ -94,13 +117,13 @@ export default async function MarketplaceOrdersAdminPage() {
           <tbody>
             {orders.map((o) => (
               <tr key={o.id} className="border-hairline border-t align-top">
-                <td className="py-2">{o.orderNumber}</td>
+                <td className="py-2 whitespace-nowrap">{o.orderNumber}</td>
                 <td>{o.sellerName}</td>
-                <td>{o.status}</td>
-                <td>{formatINR(o.totalPaise)}</td>
-                <td>{o.refundedPaise ? formatINR(o.refundedPaise) : "—"}</td>
-                <td>{formatINR(o.platformFeePaise)}</td>
-                <td>{o.holdStatus ?? "—"}</td>
+                <td className="whitespace-nowrap">{SELLER_ORDER_STATUS[o.status] ?? o.status}</td>
+                <td className="whitespace-nowrap tabular-nums">{formatINR(o.totalPaise)}</td>
+                <td className="whitespace-nowrap tabular-nums">{o.refundedPaise ? formatINR(o.refundedPaise) : "—"}</td>
+                <td className="whitespace-nowrap tabular-nums">{formatINR(o.platformFeePaise)}</td>
+                <td className="whitespace-nowrap">{o.holdStatus ? (ESCROW_STATUS[o.holdStatus] ?? o.holdStatus) : "—"}</td>
                 <td>
                   <AdminOrderActions sellerOrderId={o.id} status={o.status} totalPaise={o.totalPaise} refundedPaise={o.refundedPaise} />
                 </td>
@@ -108,6 +131,7 @@ export default async function MarketplaceOrdersAdminPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );
