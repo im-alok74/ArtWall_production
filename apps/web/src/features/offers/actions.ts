@@ -21,6 +21,7 @@ import {
 } from "@/features/physical-wall/actions/shared";
 import {
   MAX_COUNTER_ROUNDS,
+  MIN_OFFERS_FOR_PUBLIC_RANGE,
   minimumOfferPaise,
   nextCounterRound,
   NO_DEMAND,
@@ -381,10 +382,12 @@ export async function getDemandSignal(artworkId: string): Promise<DemandSignal> 
       .where(and(eq(artworkOffers.artworkId, parsed), eq(artworkOffers.round, 0)));
 
     if (!row || row.offerCount === 0) return NO_DEMAND;
+    // Below the threshold the range would be one or two buyers' exact offers.
+    const showRange = row.offerCount >= MIN_OFFERS_FOR_PUBLIC_RANGE;
     return {
       offerCount: row.offerCount,
-      lowPaise: row.lowPaise,
-      highPaise: row.highPaise,
+      lowPaise: showRange ? row.lowPaise : null,
+      highPaise: showRange ? row.highPaise : null,
       latestOfferAt: row.latestOfferAt ? new Date(row.latestOfferAt) : null,
     };
   });
