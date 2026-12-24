@@ -1,5 +1,7 @@
 import "server-only";
 
+import { features } from "@/config/site";
+import { demandLabel, type DemandLabel } from "@/features/demand/label";
 import { getSql } from "@/lib/db";
 import { MAX_HALF_LIVES } from "@/features/demand/score";
 import { DEFAULT_HALF_LIFE_DAYS } from "@/features/demand/weights";
@@ -20,10 +22,12 @@ import { DEFAULT_HALF_LIFE_DAYS } from "@/features/demand/weights";
  * `runCron` pattern as every other job in that directory), scheduled daily
  * in `vercel.json`.
  *
- * The artist unlock threshold (see `content.ts`'s "Demand-Triggered Sale"
- * copy) is not yet a stored per-artwork column anywhere in this codebase;
- * `threshold_crossed_at` is left null until a real threshold source exists,
- * rather than hardcoding a guessed number into this job.
+ * Patent Cluster 2, the demand-triggered sale: when an exhibited work's
+ * score reaches the threshold `demand_threshold_for()` resolves for it
+ * (migration 0127: venue, art form, or the platform default), the job sets
+ * `threshold_crossed_at`. The cart, checkout and artwork page already treat
+ * that column as "this exhibited work may now be bought". Gated by
+ * `features.demandTriggeredSale`.
  */
 
 export interface DemandAggregateRow {
@@ -52,75 +56,98 @@ export interface DemandAggregateRow {
  * published version re-weights every signal on the next run. The snapshot is
  * the fallback for a signal type the open version does not list.
  *
- * threshold_crossed_at is preserved once set (coalesce against the existing
- * row) — a stale aggregate must never un-cross a threshold just because this
- * job re-ran before a real per-artist threshold config exists; it also never
- * sets it in the first place yet (no threshold column exists anywhere to
- * compare against), so it stays null until that lands.
+ * threshold_crossed_at is set the first run an exhibited work's score reaches
+ * its threshold, and preserved after that (coalesce against the existing row):
+ * a sale that has opened is never closed again by a score that later decays,
+ * a raised threshold, or the work coming off the wall. Only works whose
+ * `exhibition_status` is scheduled or on_display can trigger; a work that is
+ * not exhibited is governed by ordinary listing rules and has nothing to
+ * unlock.
  */
-export async function runDemandAggregation(): Promise<{ processed: number }> {
+export async function runDemandAggregation(
+  options: { triggeredSale?: boolean } = {}
+): Promise<{ processed: number; triggered: number }> {
+  const triggeredSale = options.triggeredSale ?? features.demandTriggeredSale;
   const rows = (await getSql()`
+    with scores as (
+      select
+        s.artwork_id,
+        -- Bible §43, the same formula as demandScore() in score.ts:
+        -- weight x value x confidence x 0.5 ^ (age / half-life).
+        round(coalesce(sum(
+          coalesce((w.weights ->> s.signal_type)::double precision, s.weight)
+          * s.value
+          * coalesce((w.confidences ->> s.signal_type)::double precision, 1)
+          * power(
+              0.5::double precision,
+              least(
+                greatest(extract(epoch from (now() - s.recorded_at)), 0)::double precision
+                  / (86400.0 * coalesce(w.half_life_days, ${DEFAULT_HALF_LIFE_DAYS}::integer)),
+                ${MAX_HALF_LIVES}::double precision
+              )
+            )
+        ), 0))::integer as score
+      from demand_signals s
+      left join demand_weight_versions w on w.effective_to is null
+      group by s.artwork_id
+    )
     insert into demand_aggregates (artwork_id, score, threshold_crossed_at, computed_at)
     select
-      s.artwork_id,
-      -- Bible §43, the same formula as demandScore() in score.ts:
-      -- weight x value x confidence x 0.5 ^ (age / half-life).
-      round(coalesce(sum(
-        coalesce((w.weights ->> s.signal_type)::double precision, s.weight)
-        * s.value
-        * coalesce((w.confidences ->> s.signal_type)::double precision, 1)
-        * power(
-            0.5::double precision,
-            least(
-              greatest(extract(epoch from (now() - s.recorded_at)), 0)::double precision
-                / (86400.0 * coalesce(w.half_life_days, ${DEFAULT_HALF_LIFE_DAYS}::integer)),
-              ${MAX_HALF_LIVES}::double precision
-            )
-          )
-      ), 0))::integer as score,
-      null::timestamptz as threshold_crossed_at,
+      sc.artwork_id,
+      sc.score,
+      case
+        when ${triggeredSale}::boolean
+          and a.exhibition_status in ('scheduled', 'on_display')
+          and sc.score >= demand_threshold_for(sc.artwork_id)
+        then now()
+      end,
       now()
-    from demand_signals s
-    left join demand_weight_versions w on w.effective_to is null
-    group by s.artwork_id
+    from scores sc
+    left join artworks a on a.id = sc.artwork_id
     on conflict (artwork_id) do update set
       score = excluded.score,
       threshold_crossed_at = coalesce(demand_aggregates.threshold_crossed_at, excluded.threshold_crossed_at),
       computed_at = excluded.computed_at
-    returning artwork_id
-  `) as { artworkId: string }[];
-  return { processed: rows.length };
+    returning artwork_id, (threshold_crossed_at = computed_at) as "triggeredNow"
+  `) as { artworkId: string; triggeredNow: boolean | null }[];
+  return { processed: rows.length, triggered: rows.filter((r) => r.triggeredNow === true).length };
 }
 
 /**
- * FE-3.06: the demand meter UI's read side. `demand_aggregates` has no
- * stored "max score" anywhere (no threshold config exists yet either — see
- * this file's header comment), so the meter is relative: this artwork's
- * score against the highest score currently in the table. A single
- * artwork's score with no context ("score: 11") tells a visitor nothing;
- * the max lets the UI draw a fill bar without inventing a scale the
- * database doesn't define.
+ * The artwork page's read side (FE-3.06, Bible §44). Returns the public label
+ * and the sale boolean, never a number: the score and the threshold are read
+ * here, turned into a label by `demandLabel`, and dropped. A caller cannot
+ * leak what it was never given.
  */
-export interface DemandSignal {
-  score: number;
-  maxScore: number;
+export interface DemandStatus {
+  label: DemandLabel | null;
+  /** The demand-triggered sale has fired. Pass this, and only this, to `purchasability`. */
   thresholdCrossed: boolean;
 }
 
-export async function loadDemandSignal(artworkId: string): Promise<DemandSignal> {
-  const rows = (await getSql()`
-    select
-      coalesce((select score from demand_aggregates where artwork_id = ${artworkId}), 0) as "score",
-      coalesce((select max(score) from demand_aggregates), 0) as "maxScore",
-      exists(
-        select 1 from demand_aggregates
-        where artwork_id = ${artworkId} and threshold_crossed_at is not null
-      ) as "thresholdCrossed"
-  `) as { score: number; maxScore: number; thresholdCrossed: boolean }[];
-  const row = rows[0];
-  return {
-    score: row?.score ?? 0,
-    maxScore: row?.maxScore ?? 0,
-    thresholdCrossed: row?.thresholdCrossed ?? false,
-  };
+const NO_DEMAND: DemandStatus = { label: null, thresholdCrossed: false };
+
+export async function loadDemandStatus(artworkId: string): Promise<DemandStatus> {
+  try {
+    const rows = (await getSql()`
+      select
+        coalesce(d.score, 0) as "score",
+        demand_threshold_for(${artworkId}) as "threshold",
+        (d.threshold_crossed_at is not null) as "thresholdCrossed",
+        coalesce(a.exhibition_status in ('scheduled', 'on_display'), false) as "exhibited"
+      from (select 1) one
+      left join demand_aggregates d on d.artwork_id = ${artworkId}
+      left join artworks a on a.id = ${artworkId}
+    `) as { score: number; threshold: number | null; thresholdCrossed: boolean; exhibited: boolean }[];
+    const row = rows[0];
+    if (!row) return NO_DEMAND;
+    return {
+      label: demandLabel(row),
+      thresholdCrossed: row.thresholdCrossed,
+    };
+  } catch (error) {
+    // Degrade to "no demand": Inquire only, never an unearned Buy Now.
+    console.error("[demand] status unavailable", error);
+    return NO_DEMAND;
+  }
 }
