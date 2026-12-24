@@ -1,9 +1,9 @@
 /**
  * The exhibition lifecycle state machine (BE-3.08).
  *
- * 15 stages (migration 0051's `exhibitions_status_check`; see that
- * migration's header comment for why these 15 and not the Bible's literal
- * text, which is not present in this repo). This module is the single
+ * 16 stages: the 15 of migration 0051's `exhibitions_status_check` (see that
+ * migration's header comment for how they were chosen) plus `review` from
+ * 0123, the Bible §136 step between a pause and going live again. This module is the single
  * source of truth for which moves are legal, same pattern as
  * src/features/physical-wall/state-machine.ts (the slot lifecycle) and
  * src/features/artworks/state-machine.ts (the artwork domains): pure, no
@@ -23,6 +23,7 @@ export const EXHIBITION_STAGES = [
   "installing",
   "published",
   "paused",
+  "review",
   "ending",
   "ended",
   "archived",
@@ -54,7 +55,11 @@ export const EXHIBITION_TRANSITIONS: Record<ExhibitionStage, readonly Exhibition
   scheduled: ["installing", "cancelled"],
   installing: ["published", "cancelled"],
   published: ["paused", "ending"],
-  paused: ["published", "ending"],
+  // Bible §136: "Both restored -> REVIEW -> ACTIVE". A paused show never goes
+  // straight back to live; it waits in `review` for a curator admin. A new
+  // failure while it waits sends it back to paused.
+  paused: ["review", "ending"],
+  review: ["published", "paused", "ending"],
   ending: ["ended"],
   ended: ["archived"],
   archived: [],
