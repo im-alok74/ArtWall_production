@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Component, useState, type ReactNode } from "react";
 import nextDynamic from "next/dynamic";
 
 import type { ViewerArtwork } from "@/features/exhibitions/viewer3d/exhibition-3d-viewer";
@@ -21,6 +21,27 @@ const Exhibition3DViewer = nextDynamic(
     ),
   }
 );
+
+/**
+ * Anything the 3D viewer throws (a lost WebGL context, a driver bug) used to
+ * reach the route error screen and blank the whole exhibition page. Caught
+ * here, the visitor gets the 2D list instead, with one line saying why.
+ */
+class ViewerBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error(error);
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 /**
  * FE-3.07/3.09: switches between the 3D viewer and the page's existing 2D
@@ -67,7 +88,19 @@ export function ExhibitionViewToggle({
 
       <div className="mt-6">
         {mode === "3d" ? (
-          <Exhibition3DViewer artworks={artworks} />
+          <ViewerBoundary
+            fallback={
+              <div className="flex flex-col gap-6">
+                <p className="text-ink-muted rounded-md border border-dashed p-6 text-sm">
+                  The 3D view couldn&rsquo;t start on this device. Here is the
+                  gallery list instead.
+                </p>
+                {gallery}
+              </div>
+            }
+          >
+            <Exhibition3DViewer artworks={artworks} fallback={gallery} />
+          </ViewerBoundary>
         ) : (
           gallery
         )}
