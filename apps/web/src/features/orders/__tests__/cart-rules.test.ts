@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyCartRow, type CartRow } from "@/features/orders/cart-rules";
+import { classifyCartRow, primarySaleDecision, type CartRow } from "@/features/orders/cart-rules";
 import { addressSchema, normalisePhone } from "@/features/orders/address";
 
-const ok: NonNullable<CartRow["artwork"]> = { sellerId: "seller", status: "available", isPublic: true, sellerPublished: true, pricePaise: 500_000 };
+const ok: NonNullable<CartRow["artwork"]> = { sellerId: "seller", status: "available", isPublic: true, sellerPublished: true, pricePaise: 500_000, sellerIdentityVerified: true };
 const row = (patch: Partial<NonNullable<CartRow["artwork"]>> | null): CartRow => ({
   artworkId: "art_1",
   artwork: patch === null ? null : { ...ok, ...patch },
@@ -32,6 +32,40 @@ describe("cart staleness (classifyCartRow)", () => {
 
   it("sold wins over other problems (the most useful message first)", () => {
     expect(classifyCartRow(row({ status: "sold", isPublic: false }), "buyer")).toBe("sold");
+  });
+
+  // Bible §2 matrix, first row: an unverified artist cannot sell primary.
+  it("refuses a work whose artist is not identity verified", () => {
+    expect(classifyCartRow(row({ sellerIdentityVerified: false }), "buyer")).toBe("seller_unverified");
+    // A sold or blocked work still says so first.
+    expect(classifyCartRow(row({ sellerIdentityVerified: false, status: "sold" }), "buyer")).toBe("sold");
+    expect(classifyCartRow(row({ sellerIdentityVerified: false, blocked: true }), "buyer")).toBe("blocked");
+  });
+
+  it("is decided by the PolicyEngine's canPrimarySell gate", () => {
+    expect(primarySaleDecision(ok)).toEqual({ allow: true, reasons: [] });
+    expect(primarySaleDecision({ ...ok, sellerIdentityVerified: false, pricePaise: null, status: "reserved" }).reasons).toEqual([
+      "IDENTITY_NOT_VERIFIED",
+      "NOT_AVAILABLE",
+      "NO_PRICE",
+    ]);
+    expect(primarySaleDecision({ ...ok, blocked: true, isPublic: false }).reasons).toEqual(["ARTWORK_BLOCKED", "ARTWORK_NOT_PUBLISHED"]);
+    // A fractional or unsafe price is no price.
+    expect(primarySaleDecision({ ...ok, pricePaise: 10.5 }).reasons).toEqual(["NO_PRICE"]);
+  });
+
+  it("every engine refusal maps to a cart issue, so no gated line slips through", () => {
+    const refusals: Partial<NonNullable<CartRow["artwork"]>>[] = [
+      { blocked: true },
+      { isPublic: false },
+      { sellerIdentityVerified: false },
+      { status: "draft" },
+      { pricePaise: -1 },
+    ];
+    for (const patch of refusals) {
+      expect(primarySaleDecision({ ...ok, ...patch }).allow).toBe(false);
+      expect(classifyCartRow(row(patch), "buyer")).not.toBeNull();
+    }
   });
 });
 

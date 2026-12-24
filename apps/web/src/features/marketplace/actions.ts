@@ -4,7 +4,7 @@ import { eq, and, gte, ilike, lte, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db/index";
-import { artworks, artistProfiles, artTags, coaCertificates, editions } from "@/lib/db/schema";
+import { artworks, artistProfiles, artTags, coaCertificates, editions, user } from "@/lib/db/schema";
 import { notBlocked } from "@/features/marketplace/not-blocked";
 import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { parseInput, readSafely } from "@/features/physical-wall/actions/shared";
@@ -280,9 +280,12 @@ async function artworkDetail(id: string) {
       artistBio: artistProfiles.bio,
       artistAvatar: artistProfiles.avatarUrl,
       artistLocation: artistProfiles.location,
+      /** Bible §2: an unverified artist cannot primary-sell, so Buy Now needs this. */
+      sellerIdentityVerified: user.identityVerified,
     })
     .from(artworks)
     .innerJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))
+    .innerJoin(user, eq(user.id, artworks.userId))
     .where(and(eq(artworks.id, id), eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked));
 
   if (!artwork) return null;

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 
 import { actAs, type TestUser } from "@/test/db-setup";
-import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 
 // Razorpay's HTTP API is faked; no live keys are ever used.
 vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
@@ -33,6 +33,7 @@ const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", ci
 test("owned works are only the viewer's paid ones", async () => {
   const artist = await makeUser();
   await makeProfile(artist.id, { published: true });
+  await verifyIdentity(artist.id);
 
   const order = async (buyer: TestUser) => {
     const art = await makeArtwork(artist.id, { pricePaise: 500_000 });

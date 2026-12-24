@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { actAs, type TestUser } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 import { endConsignment, proposeConsignment, resolveGalleryCommission, respondToConsignment } from "@/features/consignments/actions";
 import { settleFacilitatorCommissions } from "@/features/consignments/settle";
 import { saleIdFor, tokenIdFor } from "@/features/blockchain/sale-chain";
@@ -38,6 +38,7 @@ async function gallery(): Promise<TestUser> {
 async function artist(pricePaise = 100_000) {
   const user = await makeUser();
   await makeProfile(user.id, { published: true });
+  await verifyIdentity(user.id);
   const art = await makeArtwork(user.id, { pricePaise });
   return { user, art };
 }

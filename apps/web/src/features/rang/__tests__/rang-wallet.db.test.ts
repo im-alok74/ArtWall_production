@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { actAs, type TestUser } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 import { createPendingOrder } from "@/features/orders/checkout";
 import { captureSellerOrderEscrow, releaseSellerOrderEscrow } from "@/features/orders/escrow";
 import { inTransaction } from "@/features/physical-wall/actions/shared";
@@ -33,6 +33,7 @@ const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", li
 async function soldAndReleased(pricePaise = 100_000): Promise<{ artist: TestUser; owedPaise: number; payoutId: string }> {
   const artist = await makeUser();
   await makeProfile(artist.id, { published: true });
+  await verifyIdentity(artist.id);
   const art = await makeArtwork(artist.id, { pricePaise });
   const buyer = await makeUser();
   await q(`insert into cart_items (user_id, artwork_id) values ($1, $2)`, [buyer.id, art]);
@@ -90,6 +91,9 @@ describe("Rang wallet (0115)", () => {
 
   it("withdrawals: verified earners only, never more than the balance, Finance pays or returns", async () => {
     const { artist, owedPaise } = await soldAndReleased();
+    // Verified to sell (Bible §2); withdrawals check again, as a verification
+    // can be withdrawn on re-review after the sale.
+    await q(`update "user" set identity_verified = false where id = $1`, [artist.id]);
     actAs(artist);
     expect(await requestRangWithdrawal({ amountPaise: 10_000 })).toMatchObject({ ok: false, error: expect.stringContaining("Verify your identity") });
     await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
@@ -142,6 +146,7 @@ describe("Rang wallet (0115)", () => {
     const { artist: earner, owedPaise } = await soldAndReleased(); // 1,200 Rang
     const seller = await makeUser();
     await makeProfile(seller.id, { published: true });
+    await verifyIdentity(seller.id);
     const small = await makeArtwork(seller.id, { pricePaise: 50_000 });
     const big = await makeArtwork(seller.id, { pricePaise: 500_000 });
     actAs(earner);
