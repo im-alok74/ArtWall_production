@@ -96,6 +96,17 @@ describe("editing and deleting a work", () => {
     expect(row).toMatchObject({ title: "Renamed", price_paise: 250_000, imageUrl: "https://example.com/old.jpg" });
   });
 
+  it("refuses a price outside ₹500 to ₹50,00,000 (Bible §A4)", async () => {
+    const a = await seller();
+    actAs(a.user);
+    for (const price of ["499", "5000001"]) {
+      const result = await updateArtwork(a.art, { ...input, price });
+      expect(result.ok, price).toBe(false);
+    }
+    expect((await updateArtwork(a.art, { ...input, price: "500" })).ok).toBe(true);
+    expect((await updateArtwork(a.art, { ...input, price: "5000000" })).ok).toBe(true);
+  });
+
   it("locks availability while an order holds it and refuses to delete it", async () => {
     const a = await seller();
     actAs(await makeUser());
