@@ -10,6 +10,7 @@ import { recordOrderEvent, transitionSellerOrder } from "@/features/orders/trans
 import { inTransaction, newId, PreconditionError } from "@/features/physical-wall/actions/shared";
 import { ledgerRangSpent, moveRang } from "@/features/rang/store";
 import { pool } from "@/lib/db/index";
+import { commerceStatesInto } from "@/features/artworks/state-machine";
 
 /**
  * Settlement: the one place a checkout becomes `paid`.
@@ -122,9 +123,15 @@ async function settleInTransaction(client: PoolClient, input: SettleInput): Prom
     await transitionSellerOrder(client, so.id, "paid", { actor: "system", actorId: null, note: "Payment captured", set: { paid_at: new Date(), accept_by: acceptBy } });
     await captureSellerOrderEscrow(client, so, settings.disputeWindowDays);
   }
+  // Bible §18: commerce_status is its own domain and moves with the sale, in
+  // the same write. Only from a state the machine allows into "sold"; any
+  // other is left as it is rather than failing a captured payment.
   await client.query(
-    `update artworks set status = 'sold', "updatedAt" = now() where id in (select artwork_id from order_items where order_id = $1 and artwork_id is not null)`,
-    [order.id]
+    `update artworks set status = 'sold',
+            commerce_status = case when commerce_status = any($2::text[]) then 'sold' else commerce_status end,
+            "updatedAt" = now()
+     where id in (select artwork_id from order_items where order_id = $1 and artwork_id is not null)`,
+    [order.id, commerceStatesInto("sold")]
   );
   await client.query(
     `delete from cart_items where user_id = $1 and artwork_id in (select artwork_id from order_items where order_id = $2 and artwork_id is not null)`,

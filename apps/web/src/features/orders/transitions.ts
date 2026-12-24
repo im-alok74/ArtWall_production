@@ -4,6 +4,7 @@ import type { PoolClient } from "pg";
 
 import { PreconditionError } from "@/features/physical-wall/actions/shared";
 import { assertTransition, type SellerOrderStatus, type TransitionActor } from "@/features/orders/state-machine";
+import { COMMERCE_AFTER_UNWOUND_SALE } from "@/features/artworks/state-machine";
 
 /**
  * The one place a sub-order's status changes. Takes the row lock, checks the
@@ -85,11 +86,15 @@ export async function transitionSellerOrder(
 
 /** Free this sub-order's artworks: the reservation (or a sale that is being unwound) goes back on the market. */
 export async function releaseArtworks(client: PoolClient, sellerOrderId: string): Promise<void> {
+  // Bible §18: an unwound sale also unwinds commerce_status (sold -> listed);
+  // a reservation never moved it, so it is left alone.
   await client.query(
-    `update artworks set status = 'available', "updatedAt" = now()
+    `update artworks set status = 'available',
+            commerce_status = case when commerce_status = 'sold' then $2::text else commerce_status end,
+            "updatedAt" = now()
      where id in (select artwork_id from order_items where seller_order_id = $1 and active and artwork_id is not null)
        and status in ('reserved', 'sold')`,
-    [sellerOrderId]
+    [sellerOrderId, COMMERCE_AFTER_UNWOUND_SALE]
   );
   await client.query(`update order_items set active = false where seller_order_id = $1`, [sellerOrderId]);
 }

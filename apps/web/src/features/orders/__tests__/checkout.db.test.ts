@@ -121,6 +121,8 @@ const sellerOrders = (orderId: string) =>
     [orderId]
   );
 const artStatus = async (id: string) => (await q<{ status: string }>(`select status from artworks where id = $1`, [id]))[0].status;
+const commerceStatus = async (id: string) =>
+  (await q<{ commerce_status: string }>(`select commerce_status from artworks where id = $1`, [id]))[0].commerce_status;
 const ledgerSum = async (holdId: string) =>
   Number(
     (
@@ -273,6 +275,9 @@ describe("multi-seller checkout and the shared webhook", () => {
     expect(sos.every((s) => s.status === "paid")).toBe(true);
     expect(await artStatus(a.art)).toBe("sold");
     expect(await artStatus(b.art)).toBe("sold");
+    // The commerce domain moves in the same write (unlisted -> sold), not only the legacy status.
+    expect(await commerceStatus(a.art)).toBe("sold");
+    expect(await commerceStatus(b.art)).toBe("sold");
 
     const holds = await q<{ id: string; seller_order_id: string; amount_paise: number; status: string }>(
       `select id, seller_order_id, amount_paise, status from escrow_holds where seller_order_id = any($1::text[])`,
@@ -397,6 +402,9 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
     expect(after.find((s) => s.id === soA.id)).toMatchObject({ status: "paid", refunded_paise: 0 });
     expect(await artStatus(b.art)).toBe("available"); // back on sale
     expect(await artStatus(a.art)).toBe("sold");
+    // Bible §18: the commerce domain moved with the sale and with B's refund.
+    expect(await commerceStatus(a.art)).toBe("sold");
+    expect(await commerceStatus(b.art)).toBe("listed");
     // exactly B's total went back, against the single payment
     const payment = (await q<{ provider_payment_id: string }>(`select provider_payment_id from order_payments where order_id = $1 and status = 'captured'`, [o.id]))[0].provider_payment_id;
     expect(rp.refunds.filter((r) => r.payment_id === payment).map((r) => r.amount)).toEqual([soB.total_paise]);

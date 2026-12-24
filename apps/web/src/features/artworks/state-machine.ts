@@ -22,11 +22,19 @@ export const LIFECYCLE_TRANSITIONS: Record<LifecycleStatus, readonly LifecycleSt
 export const COMMERCE_STATES = ["unlisted", "listed", "sold", "withdrawn"] as const;
 export type CommerceStatus = (typeof COMMERCE_STATES)[number];
 export const COMMERCE_TRANSITIONS: Record<CommerceStatus, readonly CommerceStatus[]> = {
-  unlisted: ["listed"],
+  // unlisted -> sold: the demand-triggered sale (Patent Cluster 2) sells a
+  // work that was never listed, and nothing writes "listed" yet, so a work
+  // bought through checkout is usually still "unlisted" when it sells.
+  unlisted: ["listed", "sold"],
   listed: ["sold", "withdrawn"],
-  sold: [],
+  // sold -> listed: a refund that unwinds the sale puts the work back on the
+  // market at its price (features/orders/transitions.ts releaseArtworks).
+  sold: ["listed"],
   withdrawn: ["unlisted"],
 };
+
+/** Where commerce_status goes when a refund unwinds a sale. */
+export const COMMERCE_AFTER_UNWOUND_SALE: CommerceStatus = "listed";
 
 export const EXHIBITION_STATES = ["not_exhibited", "scheduled", "on_display", "returned"] as const;
 export type ExhibitionStatus = (typeof EXHIBITION_STATES)[number];
@@ -73,6 +81,11 @@ export class IllegalArtworkTransitionError extends Error {
 
 export function canTransitionArtwork(domain: ArtworkDomain, from: string, to: string): boolean {
   return (DOMAIN_TRANSITIONS[domain][from] ?? []).includes(to);
+}
+
+/** Every state this domain may move to `to` from. */
+export function commerceStatesInto(to: CommerceStatus): CommerceStatus[] {
+  return COMMERCE_STATES.filter((from) => canTransitionArtwork("commerce", from, to));
 }
 
 /** Guard a domain state change, or throw. Same no-op-is-fine convention as
