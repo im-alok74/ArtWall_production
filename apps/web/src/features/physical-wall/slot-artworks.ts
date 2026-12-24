@@ -40,6 +40,20 @@ export async function assertArtworksAssignableIn(
     throw new PreconditionError("That artwork is not yours to place.");
   }
 
+  // Bible §69 invariant 4: a blocked work never goes on a wall. 0121's
+  // trigger on pw_booking_slots is the real guard; this gives the reason.
+  const blocked = await client.query<{ title: string }>(
+    `select a.title from artwork_blocks b join artworks a on a.id = b.artwork_id
+     where b.artwork_id = any($1::text[]) and b.lifted_at is null
+     limit 5`,
+    [artworkIds]
+  );
+  if (blocked.rows.length > 0) {
+    throw new PreconditionError(
+      `${blocked.rows.map((r) => r.title).join(", ")} has been blocked by our content team and cannot be put on the wall.`
+    );
+  }
+
   const clash = await client.query<{ title: string }>(
     `select distinct a.title
      from pw_booking_slots bs
