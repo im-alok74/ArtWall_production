@@ -152,7 +152,9 @@ export interface TrustDimensionLevels {
   /** 0-3 (B0-B3). Generated column on the artwork's bound art_tags row, 0 if
    *  unbound or no tag exists (0052). */
   bindingLevel: number;
-  /** Literally canSecondarySell's three preconditions, read live (0052). */
+  /** canSecondarySell's trust preconditions, read live: published, identity
+   *  verified, provenance >= P3 (0118; it read "COA issued" before). The staff
+   *  block is not in the view; the engine checks it separately. */
   transactionEligible: boolean;
 }
 
