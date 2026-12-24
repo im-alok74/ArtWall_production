@@ -4,7 +4,9 @@ import { actAs } from "@/test/db-setup";
 import { grantTestAdminRole, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { listDemandWeightVersions, publishDemandWeights } from "@/features/demand/actions";
 import { runDemandAggregation } from "@/features/demand/aggregate";
-import { DEFAULT_SIGNAL_WEIGHTS } from "@/features/demand/weights";
+import { DEFAULT_SIGNAL_CONFIDENCE, DEFAULT_SIGNAL_WEIGHTS } from "@/features/demand/weights";
+
+const policy = { confidences: { ...DEFAULT_SIGNAL_CONFIDENCE }, halfLifeDays: 14 };
 
 /**
  * Bible §43: weights are configurable. These tests publish real versions, so
@@ -41,7 +43,7 @@ describe("demand weight versions (Bible §43)", () => {
     for (const who of [artist, plainAdmin]) {
       actAs(who);
       expect(await listDemandWeightVersions()).toEqual([]);
-      expect((await publishDemandWeights({ weights: { ...DEFAULT_SIGNAL_WEIGHTS, view: 2 }, justification })).ok).toBe(false);
+      expect((await publishDemandWeights({ weights: { ...DEFAULT_SIGNAL_WEIGHTS, view: 2 }, ...policy, justification })).ok).toBe(false);
     }
   });
 
@@ -53,14 +55,30 @@ describe("demand weight versions (Bible §43)", () => {
     // Same weights as the live version: nothing to publish.
     const live = (await listDemandWeightVersions()).find((v) => v.effectiveTo === null)!;
     expect(live).toBeTruthy();
-    const same = await publishDemandWeights({ weights: live.weights, justification });
+    const same = await publishDemandWeights({
+      weights: live.weights,
+      confidences: live.confidences,
+      halfLifeDays: live.halfLifeDays,
+      justification,
+    });
     expect(same.ok).toBe(false);
 
     // Bad input never reaches the table.
-    expect((await publishDemandWeights({ weights: { ...live.weights, view: -1 }, justification })).ok).toBe(false);
-    expect((await publishDemandWeights({ weights: { ...live.weights, view: 7 }, justification: "x" })).ok).toBe(false);
+    const keep = { confidences: live.confidences, halfLifeDays: live.halfLifeDays };
+    expect((await publishDemandWeights({ weights: { ...live.weights, view: -1 }, ...keep, justification })).ok).toBe(false);
+    expect((await publishDemandWeights({ weights: live.weights, ...keep, halfLifeDays: 0, justification })).ok).toBe(false);
+    expect(
+      (await publishDemandWeights({ weights: live.weights, confidences: { ...live.confidences, view: 1.5 }, halfLifeDays: 14, justification })).ok
+    ).toBe(false);
+    expect((await publishDemandWeights({ weights: { ...live.weights, view: 7 }, ...keep, justification: "x" })).ok).toBe(false);
 
-    const result = await publishDemandWeights({ weights: { ...live.weights, view: 7, scan: 4 }, note: "pilot", justification });
+    const result = await publishDemandWeights({
+      weights: { ...live.weights, view: 7, scan: 4 },
+      confidences: { ...live.confidences, view: 0.5 },
+      halfLifeDays: 30,
+      note: "pilot",
+      justification,
+    });
     if (!result.ok) throw new Error(result.error);
     published.push(result.data.id);
     expect(result.data.version).toBe(live.version + 1);
@@ -84,8 +102,9 @@ describe("demand weight versions (Bible §43)", () => {
     await q(`insert into demand_signals (artwork_id, signal_type, weight, value) values ($1, 'mystery', 2, 1)`, [artworkId]);
     await runDemandAggregation();
     const [agg] = await q<{ score: number }>(`select score from demand_aggregates where artwork_id = $1`, [artworkId]);
-    // view 7 x 2 from the open version; 'mystery' is not in it, so its row weight 2 counts.
-    expect(Number(agg.score)).toBe(16);
+    // view: weight 7 x 2 x confidence 0.5 from the open version; 'mystery' is
+    // not in it, so its row weight 2 counts at full confidence.
+    expect(agg.score).toBe(7 * 2 * 0.5 + 2);
   });
 
   it("a published version can never be edited or deleted", async () => {
