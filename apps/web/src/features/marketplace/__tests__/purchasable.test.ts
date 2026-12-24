@@ -13,6 +13,7 @@ const buyable = {
   status: "available",
   pricePaise: 450_000,
   exhibitionStatus: "not_exhibited",
+  sellerIdentityVerified: true,
 };
 
 describe("purchasability", () => {
@@ -49,6 +50,14 @@ describe("purchasability", () => {
   it.each(["sold", "reserved", "archived", "draft"])("refuses a %s work", (status) => {
     const result = purchasability({ ...buyable, status }, "user_buyer", true);
     expect(result.buyable).toBe(false);
+  });
+
+  it("refuses a work whose artist is not identity verified (Bible §2)", () => {
+    expect(purchasability({ ...buyable, sellerIdentityVerified: false }, "user_buyer", true)).toMatchObject({
+      buyable: false,
+      reason: "seller_unverified",
+    });
+    expect(purchasability({ ...buyable, sellerIdentityVerified: false }, null, true).buyable).toBe(false);
   });
 
   it("refuses the owner buying their own work", () => {

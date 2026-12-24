@@ -5,7 +5,7 @@ import { and, desc, eq, sql, lte } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db/index";
-import { artworkOffers, artworks } from "@/lib/db/schema";
+import { artworkOffers, artworks, user } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import { notBlocked } from "@/features/marketplace/not-blocked";
@@ -133,8 +133,10 @@ export async function makeOffer(input: {
         status: artworks.status,
         exhibitionStatus: artworks.exhibitionStatus,
         isPublic: artworks.isPublic,
+        sellerIdentityVerified: user.identityVerified,
       })
       .from(artworks)
+      .innerJoin(user, eq(user.id, artworks.userId))
       .where(and(eq(artworks.id, parsed.artworkId), notBlocked))
       .limit(1);
 

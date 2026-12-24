@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { actAs, type TestUser } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 
 /**
  * Marketplace checkout, end to end against the real database: cart, a
@@ -76,6 +76,7 @@ const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", ci
 async function artist(pricePaise = 500_000) {
   const user = await makeUser();
   await makeProfile(user.id, { published: true });
+  await verifyIdentity(user.id);
   const art = await makeArtwork(user.id, { pricePaise });
   return { user, art };
 }
@@ -150,6 +151,36 @@ describe("cart", () => {
     await q(`update artworks set status = 'sold' where id = $1`, [a.art]);
     expect(await addToCart({ artworkId: a.art })).toMatchObject({ ok: false, error: expect.stringContaining("Sold") });
     expect(await addToCart({ artworkId: "" })).toMatchObject({ ok: false });
+  });
+
+  // Bible §2 matrix: an artist who is not identity verified cannot sell primary.
+  it("refuses an unverified artist's work in the cart and at checkout, and logs the gate", async () => {
+    const a = await artist();
+    const buyer = await makeUser();
+    actAs(buyer);
+    expect((await addToCart({ artworkId: a.art })).ok).toBe(true);
+
+    await q(`update "user" set identity_verified = false where id = $1`, [a.user.id]);
+    const cart = await loadCart(buyer.id);
+    expect(cart.lines[0]).toMatchObject({ issue: "seller_unverified" });
+    expect(cart.hasIssues).toBe(true);
+    expect(await placeCheckout({ address, idempotencyKey: tid("key") })).toMatchObject({ ok: false, error: expect.stringContaining("identity verification") });
+    expect(await artStatus(a.art)).toBe("available"); // nothing reserved
+    expect(
+      await q(`select allowed, reasons from policy_decisions where gate = 'canPrimarySell' and subject_id = $1 order by decided_at desc limit 1`, [a.art])
+    ).toEqual([{ allowed: false, reasons: ["IDENTITY_NOT_VERIFIED"] }]);
+
+    const other = await makeUser();
+    actAs(other);
+    expect(await addToCart({ artworkId: a.art })).toMatchObject({ ok: false, error: expect.stringContaining("identity verification") });
+
+    await q(`update "user" set identity_verified = true where id = $1`, [a.user.id]);
+    actAs(buyer);
+    const o = await startCheckout(buyer, []);
+    expect(o.id).toBeTruthy();
+    expect(
+      await q(`select allowed from policy_decisions where gate = 'canPrimarySell' and subject_id = $1 order by decided_at desc limit 1`, [a.art])
+    ).toEqual([{ allowed: true }]);
   });
 
   it("flags works that went stale while in the cart, blocks checkout, and removeUnavailable clears them", async () => {
@@ -453,6 +484,9 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
     const finance = await makeUser("admin");
     await grantTestAdminRole(finance.id, "finance_admin");
     actAs(finance);
+    // The artist was verified to sell; the payout checks again, because a
+    // verification can be withdrawn on re-review after the sale.
+    await q(`update "user" set identity_verified = false where id = $1`, [a.user.id]);
     expect(await markPayoutPaid({ payoutId: payouts[0].id, utr: "UTR123456789" })).toMatchObject({ ok: false, error: expect.stringContaining("identity") });
     await q(`update "user" set identity_verified = true where id = $1`, [a.user.id]);
     expect((await markPayoutPaid({ payoutId: payouts[0].id, utr: "UTR123456789" })).ok).toBe(true);

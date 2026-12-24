@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
@@ -32,6 +32,7 @@ const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", ci
 async function seller() {
   const user = await makeUser();
   await makeProfile(user.id, { published: true });
+  await verifyIdentity(user.id);
   return { user, art: await makeArtwork(user.id, { pricePaise: 100_000 }) };
 }
 

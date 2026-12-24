@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 import {
   acceptOffer,
   counterOffer,
@@ -27,6 +27,7 @@ const ASK = 100_000; // ₹1000
 
 async function scene() {
   const artist = await makeUser();
+  await verifyIdentity(artist.id);
   const buyer = await makeUser();
   const artworkId = await makeArtwork(artist.id, { pricePaise: ASK });
   return { artist, buyer, artworkId };
