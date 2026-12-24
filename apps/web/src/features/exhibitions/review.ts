@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 
 import { expireCatalog } from "@/lib/catalog-cache";
@@ -9,6 +9,7 @@ import { db } from "@/lib/db/index";
 import {
   artworks,
   buildings,
+  conditionReports,
   exhibitionArtworks,
   exhibitions,
   exhibitionTransitions,
@@ -219,6 +220,8 @@ export type ReviewQueueItem = {
   ownerEmail: string;
   wallSlotId: string | null;
   artworks: { id: string; title: string }[];
+  /** 0124: condition reports on this show, newest first. */
+  conditionReports: { id: string; stage: string; grade: string; notes: string | null; createdAt: string }[];
 };
 
 export async function listExhibitionReviewQueue(): Promise<ReviewQueueItem[]> {
@@ -247,11 +250,26 @@ export async function listExhibitionReviewQueue(): Promise<ReviewQueueItem[]> {
       .from(exhibitionArtworks)
       .innerJoin(artworks, eq(artworks.id, exhibitionArtworks.artworkId))
       .where(inArray(exhibitionArtworks.exhibitionId, rows.map((r) => r.id)));
+    const reports = await db
+      .select({
+        exhibitionId: conditionReports.exhibitionId,
+        id: conditionReports.id,
+        stage: conditionReports.stage,
+        grade: conditionReports.grade,
+        notes: conditionReports.notes,
+        createdAt: conditionReports.createdAt,
+      })
+      .from(conditionReports)
+      .where(inArray(conditionReports.exhibitionId, rows.map((r) => r.id)))
+      .orderBy(desc(conditionReports.createdAt));
     return rows.map((r) => ({
       ...r,
       startDate: r.startDate ? String(r.startDate) : null,
       endDate: r.endDate ? String(r.endDate) : null,
       artworks: members.filter((m) => m.exhibitionId === r.id).map(({ id, title }) => ({ id, title })),
+      conditionReports: reports
+        .filter((c) => c.exhibitionId === r.id)
+        .map(({ id, stage, grade, notes, createdAt }) => ({ id, stage, grade, notes, createdAt: createdAt.toISOString() })),
     }));
   });
 }
@@ -351,6 +369,19 @@ export async function advanceExhibitionForm(_previous: ActionState, formData: Fo
       }
       if (to === "installing" && exh.kind === "physical" && !exh.wallSlotId) {
         throw new PreconditionError("Schedule it onto a wall slot first.");
+      }
+      if (to === "published" && exh.kind === "physical") {
+        // Bible §40: CONDITION-BEFORE comes ahead of installation and
+        // activation, so a physical show cannot go live until wall staff have
+        // recorded the state its works arrived in (condition_reports, 0124).
+        const [before] = await tx
+          .select({ id: conditionReports.id })
+          .from(conditionReports)
+          .where(and(eq(conditionReports.exhibitionId, exhId), eq(conditionReports.stage, "before")))
+          .limit(1);
+        if (!before) {
+          throw new PreconditionError("File a 'before' condition report for this show before it goes live.");
+        }
       }
       if (to === "published") {
         const memberIds = await assertMembersEligible(exh.id, exh.kind, actor.id, tx);

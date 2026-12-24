@@ -188,6 +188,7 @@ const TRIGGER_ONLY_GUARDED = [
   "policy_decisions",
   "exhibition_transitions",
   "rang_entries",
+  "condition_reports",
 ];
 const GUARDED = [...DELETE_REVOKED, "provenance_events", "coa_certificates", ...TRIGGER_ONLY_GUARDED];
 
@@ -251,6 +252,13 @@ export async function purgeTestData() {
     await client.query(`delete from pw_refunds where booking_id in (${bks})`, [like]);
     await client.query(`delete from pw_asset_deletions where public_id like '%betest%'`);
     await client.query(`delete from pw_payments where booking_id in (${bks})`, [like]);
+    // 0124: condition reports on test bookings and test exhibitions.
+    await client.query(
+      `delete from condition_reports where booking_id in (${bks})
+         or exhibition_id in (select id from exhibitions where id like $1 or user_id like $1)
+         or reporter_id like $1`,
+      [like]
+    );
     await client.query(`delete from pw_damage_records where booking_id in (${bks})`, [like]);
     await client.query(`delete from pw_condition_photos where booking_id in (${bks})`, [like]);
     await client.query(`delete from pw_install_windows where booking_id in (${bks})`, [like]);

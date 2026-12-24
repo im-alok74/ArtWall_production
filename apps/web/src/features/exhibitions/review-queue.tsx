@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 
 import { IDLE } from "@/features/physical-wall/action-state";
+import { ConditionReportsPanel } from "@/features/physical-wall/components/condition-reports-panel";
 import { FormStatus, inputClass, SubmitButton } from "@/features/physical-wall/components/form-bits";
 import {
   advanceExhibitionForm,
@@ -84,6 +85,10 @@ function QueueCard({ item, slots }: { item: ReviewQueueItem; slots: SlotOption[]
           <SubmitButton>Schedule</SubmitButton>
           <FormStatus state={advanceState} />
         </form>
+      )}
+
+      {item.kind === "physical" && (item.status === "scheduled" || item.status === "installing") && (
+        <ConditionReportsPanel subjectType="exhibition" subjectId={item.id} reports={item.conditionReports} />
       )}
 
       {(item.status === "scheduled" || item.status === "installing") && (

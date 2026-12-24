@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { listConditionReports } from "@/features/physical-wall/actions/condition-reports";
 import { requireRolePage } from "@/features/physical-wall/authorize";
+import { ConditionReportsPanel } from "@/features/physical-wall/components/condition-reports-panel";
 import { InstallPanel } from "@/features/physical-wall/components/install-panel";
 import { listInstallQueue } from "@/features/physical-wall/data/bookings";
 import { listCheckinsForBooking } from "@/features/physical-wall/data/ops";
@@ -29,6 +31,8 @@ export default async function OpsPage() {
     queue.map(async (booking) => ({
       booking,
       checkins: await listCheckinsForBooking(booking.id),
+      // Bible §87: the before/after condition reports on this booking.
+      reports: await listConditionReports("booking", booking.id),
     }))
   );
 
@@ -60,9 +64,10 @@ export default async function OpsPage() {
         </p>
       ) : (
         <ul className="mt-10 flex flex-col gap-6">
-          {withCheckins.map(({ booking, checkins }) => (
+          {withCheckins.map(({ booking, checkins, reports }) => (
             <li key={booking.id}>
               <InstallPanel booking={booking} checkins={checkins} />
+              <ConditionReportsPanel subjectType="booking" subjectId={booking.id} reports={reports} />
             </li>
           ))}
         </ul>
