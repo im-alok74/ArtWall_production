@@ -82,6 +82,9 @@ export default async function ArtworksPage() {
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-4">
+                    <Link href={`/studio/artworks/${item.id}`} className="text-studio-ink inline-flex min-h-11 items-center text-sm underline">
+                      Manage
+                    </Link>
                     <Link href={`/studio/artworks/${item.id}/edit`} className="text-studio-ink inline-flex min-h-11 items-center text-sm underline">
                       Edit
                     </Link>
