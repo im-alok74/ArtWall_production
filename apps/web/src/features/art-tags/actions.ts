@@ -35,6 +35,7 @@ import { getKmsClient } from "@/lib/blockchain/kms";
 import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
 import { alertAdmins } from "@/features/physical-wall/notifications";
+import { recordScanDemand } from "@/features/demand/scan-signal";
 
 /** `db`, a drizzle transaction, or drizzle over a pg client inside `inTransaction`. */
 type Tx = Pick<typeof db, "select" | "update" | "insert">;
@@ -421,6 +422,11 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
   }
 
   if (!tag.artworkId) return { status: "verified", tagId: tag.id, artwork: null };
+
+  // Bible §42/§45: a verified scan is a demand signal, through the fraud gate.
+  // Only reached after the chip's CMAC or the QR token's signature verified,
+  // which is why an NFC tap carries the highest confidence (§43).
+  await recordScanDemand([tag.artworkId], tag.tagType === "nfc" ? "nfc_tap" : "scan", h);
 
   const [artwork] = await db
     .select({
