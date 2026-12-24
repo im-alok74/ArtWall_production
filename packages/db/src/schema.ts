@@ -1152,6 +1152,22 @@ export const exhibitionTransitions = pgTable("exhibition_transitions", {
   transitionedAt: timestamp("transitioned_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** 0124 (Bible §87, §69 invariant 8): append-only condition reports on an exhibition or a booking. */
+export const conditionReports = pgTable("condition_reports", {
+  id: text("id").primaryKey(),
+  exhibitionId: text("exhibition_id"),
+  bookingId: text("booking_id"),
+  artworkId: text("artwork_id"),
+  /** before | after */
+  stage: text("stage").notNull(),
+  /** excellent | good | fair | damaged */
+  grade: text("grade").notNull(),
+  notes: text("notes"),
+  photoPublicIds: text("photo_public_ids").array().notNull().default(sql`'{}'::text[]`),
+  reporterId: text("reporter_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const curators = pgTable("curators", {
   id: text("id").primaryKey(),
   userId: text("user_id").notNull(),

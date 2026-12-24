@@ -10,6 +10,7 @@ import {
   submitExhibitionForReview,
   withdrawExhibition,
 } from "@/features/exhibitions/review";
+import { fileConditionReport } from "@/features/physical-wall/actions/condition-reports";
 import type { Result } from "@/features/physical-wall/action-state";
 
 // makeSlot builds a WallOS hierarchy under a betest_ venue; purgeTestData
@@ -87,6 +88,12 @@ describe("exhibition review path", () => {
     expect((await advanceExhibitionForm(IDLE, form({ exhibitionId: id, to: "scheduled", slotId: slot }))).status).toBe("ok");
     expect(await statusOf(id)).toEqual({ status: "scheduled", wall_slot_id: slot });
     expect((await advanceExhibitionForm(IDLE, form({ exhibitionId: id, to: "installing" }))).status).toBe("ok");
+    // Bible §40: no going live before the 'before' condition report (0124).
+    const early = await advanceExhibitionForm(IDLE, form({ exhibitionId: id, to: "published" }));
+    expect(early).toMatchObject({ status: "error" });
+    expect((early as { message: string }).message).toMatch(/before' condition report/);
+    expect((await statusOf(id)).status).toBe("installing");
+    data(await fileConditionReport({ subjectType: "exhibition", subjectId: id, stage: "before", grade: "good" }));
     expect((await advanceExhibitionForm(IDLE, form({ exhibitionId: id, to: "published" }))).status).toBe("ok");
     expect((await statusOf(id)).status).toBe("published");
 

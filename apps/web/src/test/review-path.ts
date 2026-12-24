@@ -44,7 +44,7 @@ export async function purgeWithWallSlots() {
 
 /**
  * Submit a physical draft as `owner`, then approve, schedule on a fresh slot,
- * install and put it live as a curator admin. Leaves the session as `owner`.
+ * install, file the 'before' condition report and put it live as a curator admin. Leaves the session as `owner`.
  * Throws with the failing step's message if any step is refused.
  */
 export async function goLiveThroughReview(id: string, owner: Parameters<typeof actAs>[0]) {
@@ -63,6 +63,14 @@ export async function goLiveThroughReview(id: string, owner: Parameters<typeof a
     ["published", { exhibitionId: id, to: "published" }],
   ];
   for (const [step, values] of steps) {
+    // Going live needs a 'before' condition report (0124, Bible §40), which
+    // wall staff file while the show is installing.
+    if (step === "published") {
+      await q(
+        `insert into condition_reports (id, exhibition_id, stage, grade, reporter_id) values ($1, $2, 'before', 'good', $3)`,
+        [tid("cr"), id, curator.id]
+      );
+    }
     const state = (step === "review"
       ? await reviewExhibitionForm(IDLE, form(values))
       : await advanceExhibitionForm(IDLE, form(values))) as { status: string; message?: string };

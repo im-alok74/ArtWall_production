@@ -232,7 +232,14 @@ export async function eraseUserIn(client: PoolClient, userId: string): Promise<{
   // set above governs it (0053), so a plain delete inside this transaction
   // is all that's needed, no privileged trigger-disable required.
   await run(`delete from exhibition_transitions where exhibition_id in (select id from exhibitions where user_id = $1)`);
+  // condition_reports (0124) on the user's own exhibitions go with them; its
+  // guard allows exactly this delete while erasing the exhibition's owner.
+  // Reports on bookings stay, like the bookings they describe.
+  await run(`delete from condition_reports where exhibition_id in (select id from exhibitions where user_id = $1)`);
   await run(`delete from exhibitions where user_id = $1`);
+  // A report they filed as staff stays (it is evidence about someone else's
+  // work), without their name on it.
+  await run(`update condition_reports set reporter_id = null where reporter_id = $1`);
   await run(
     `delete from curator_picks where artwork_id in (${mine})
        or curator_id in (select id from curators where user_id = $1)`
