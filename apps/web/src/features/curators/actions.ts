@@ -281,6 +281,8 @@ export async function getCuratorsForReview() {
 }
 
 export interface CuratorAttribution {
+  /** Also the slug of their public page, /curator/[id]. */
+  id: string;
   displayName: string;
   bio: string | null;
   /** Basis points, e.g. 1000 = 10%. Display with `formatCommission`. */
@@ -304,6 +306,7 @@ export async function getCuratorAttribution(ownerId: string): Promise<CuratorAtt
     const oid = parseInput(id, ownerId);
     const [row] = await db
       .select({
+        id: curators.id,
         displayName: curators.displayName,
         bio: curators.bio,
         commissionBps: curators.commissionBps,
