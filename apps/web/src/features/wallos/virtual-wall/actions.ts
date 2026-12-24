@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { updateTag } from "next/cache";
 import { z } from "zod";
 
@@ -147,7 +147,12 @@ export async function getVirtualBuilding(buildingId: string): Promise<VirtualBui
       .from(floors)
       .innerJoin(roomsZones, eq(roomsZones.floorId, floors.id))
       .innerJoin(walls, eq(walls.roomZoneId, roomsZones.id))
-      .leftJoin(wallosSlots, eq(wallosSlots.wallId, walls.id))
+      // A decommissioned slot is no longer on the wall (0120), so the
+      // building does not draw it at all.
+      .leftJoin(
+        wallosSlots,
+        and(eq(wallosSlots.wallId, walls.id), ne(wallosSlots.status, "decommissioned"))
+      )
       .leftJoin(
         virtualWallPlacements,
         and(
@@ -292,11 +297,16 @@ export async function placeArtworkOnSlot(raw: {
     const actor = await requirePlacementRights(input.slotId);
 
     const [slot] = await db
-      .select({ id: wallosSlots.id, label: wallosSlots.label })
+      .select({ id: wallosSlots.id, label: wallosSlots.label, status: wallosSlots.status })
       .from(wallosSlots)
       .where(eq(wallosSlots.id, input.slotId))
       .limit(1);
     if (!slot) throw new PreconditionError(`No slot with id "${input.slotId}".`);
+    // Invariant 15 (0120): only an active slot takes art. The trigger on
+    // virtual_wall_placements is the real guard; this gives the reason.
+    if (slot.status !== "active") {
+      throw new PreconditionError(`That slot is ${slot.status} and cannot take an artwork.`);
+    }
 
     const [artwork] = await db
       .select({ id: artworks.id, title: artworks.title, isPublic: artworks.isPublic })

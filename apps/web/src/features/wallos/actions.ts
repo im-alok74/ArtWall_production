@@ -278,6 +278,7 @@ export async function listBookableWallosHierarchy() {
         wallName: walls.name,
         slotId: wallosSlots.id,
         slotLabel: wallosSlots.label,
+        slotStatus: wallosSlots.status,
         pwSlotId: pwSlots.id,
         pwSlotLabel: pwSlots.label,
         pwSlotState: pwSlots.state,
@@ -313,7 +314,9 @@ export async function listBookableWallosHierarchy() {
         label: row.slotLabel,
         pwSlotId: row.pwSlotId,
         pwSlotLabel: row.pwSlotLabel,
-        available: row.pwSlotState === "available",
+        // A paused or decommissioned hierarchy slot (0120) cannot be booked
+        // whatever the flat slot's own state says.
+        available: row.pwSlotState === "available" && row.slotStatus === "active",
       });
     }
 
