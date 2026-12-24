@@ -15,8 +15,9 @@ export const dynamic = "force-dynamic";
  * FE-3.18: `analytics_admin` is `readonly_admin` renamed by migration 0059
  * (same permissions — a read-only dashboard, no write actions — just the
  * Bible's name). The overview, revenue and wall map links are read-only. The
- * one write this role owns is the Demand Engine's weight table (Bible §43,
- * migration 0125), published from its own page.
+ * writes this role owns are the Demand Engine's: the weight table (Bible §43,
+ * migration 0125) and the demand-triggered sale's switch and thresholds
+ * (0127, 0131), all on its own page.
  */
 export default async function AnalyticsAdminConsolePage() {
   await requireAnyAdminRolePage(["analytics_admin"], "/physical-wall/admin/console/analytics-admin");
@@ -49,8 +50,8 @@ export default async function AnalyticsAdminConsolePage() {
         <Link href="/physical-wall/admin/console/analytics-admin/demand" className="border-hairline hover:bg-band flex items-center gap-3 rounded-md border p-5 transition-colors">
           <Activity className="size-5 shrink-0" aria-hidden />
           <div>
-            <p className="text-sm font-medium">Demand Engine weights</p>
-            <p className="text-ink-muted mt-1 text-xs">Publish a new signal weight version</p>
+            <p className="text-sm font-medium">Demand Engine</p>
+            <p className="text-ink-muted mt-1 text-xs">Sale switch, thresholds and signal weights</p>
           </div>
         </Link>
         <Link href="/physical-wall/admin/grid" className="border-hairline hover:bg-band flex items-center gap-3 rounded-md border p-5 transition-colors">

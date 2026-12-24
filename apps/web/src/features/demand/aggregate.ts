@@ -1,9 +1,9 @@
 import "server-only";
 
-import { features } from "@/config/site";
 import { demandLabel, type DemandLabel } from "@/features/demand/label";
 import { getSql } from "@/lib/db";
 import { MAX_HALF_LIVES } from "@/features/demand/score";
+import { triggeredSaleEnabled } from "@/features/demand/sale-switch";
 import { DEFAULT_HALF_LIFE_DAYS } from "@/features/demand/weights";
 
 /**
@@ -27,7 +27,8 @@ import { DEFAULT_HALF_LIFE_DAYS } from "@/features/demand/weights";
  * (migration 0127: venue, art form, or the platform default), the job sets
  * `threshold_crossed_at`. The cart, checkout and artwork page already treat
  * that column as "this exhibited work may now be bought". Gated by
- * `features.demandTriggeredSale`.
+ * `triggeredSaleEnabled()`: the DEMAND_TRIGGERED_SALE_ENABLED deployment gate
+ * and the admin switch in demand_sale_settings (0131), both on.
  */
 
 export interface DemandAggregateRow {
@@ -67,7 +68,7 @@ export interface DemandAggregateRow {
 export async function runDemandAggregation(
   options: { triggeredSale?: boolean } = {}
 ): Promise<{ processed: number; triggered: number }> {
-  const triggeredSale = options.triggeredSale ?? features.demandTriggeredSale;
+  const triggeredSale = options.triggeredSale ?? (await triggeredSaleEnabled());
   const rows = (await getSql()`
     with scores as (
       select

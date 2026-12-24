@@ -110,6 +110,8 @@ export const features = {
    * aggregation job may mark an exhibited work's threshold as crossed, which
    * opens it for sale. Off by default, switched on with
    * DEMAND_TRIGGERED_SALE_ENABLED=true (the DB test suite turns it on).
+   * This is the deployment gate: the job also needs the Analytics Admin's
+   * switch (demand_sale_settings, 0131) on; see features/demand/sale-switch.ts.
    *
    * Off stops new triggers only. A sale already triggered stays open, the same
    * way the job never un-crosses a threshold, because the cart and checkout
