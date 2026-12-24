@@ -10,15 +10,15 @@ import {
 import { features, siteConfig } from "@/config/site";
 import { notBlocked } from "@/features/marketplace/not-blocked";
 import { db } from "@/lib/db/index";
-import { artistProfiles, artworks, collections, exhibitions } from "@/lib/db/schema";
+import { artistProfiles, artworks, collections, curators, exhibitions } from "@/lib/db/schema";
 
 // Regenerate hourly; otherwise the build-time snapshot never lists new work.
 export const revalidate = 3600;
 
 /**
  * Chunked (PERF-2.08): search engines take at most 50,000 URLs per sitemap.
- * /sitemap/0.xml is the static pages, artists, published exhibitions and public
- * collections; /sitemap/1.xml onwards are
+ * /sitemap/0.xml is the static pages, artists, published exhibitions, public
+ * collections and active curators; /sitemap/1.xml onwards are
  * artworks, 50k each. robots.ts lists every chunk. Each chunk is one bounded
  * query, and the whole thing is cached for an hour (`revalidate`).
  * ponytail: chunk 0 is capped at 50k in that order (static, artists, exhibitions,
@@ -116,6 +116,14 @@ export default async function sitemap(props?: {
       .orderBy(asc(collections.slug))
       .limit(PER_SITEMAP - entries.length);
     entries.push(...sets.map((r) => entry(`/collections/${r.slug}`, r.updatedAt)));
+    // Active curators only; /curator/[slug] 404s for every other status.
+    const curatorRows = await db
+      .select({ id: curators.id, createdAt: curators.createdAt })
+      .from(curators)
+      .where(eq(curators.status, "active"))
+      .orderBy(asc(curators.id))
+      .limit(PER_SITEMAP - entries.length);
+    entries.push(...curatorRows.map((r) => entry(`/curator/${r.id}`, r.createdAt)));
   } catch (error) {
     console.error("[sitemap] could not load exhibitions and collections", error);
     throw error;

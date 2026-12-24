@@ -68,7 +68,10 @@ export default async function PublicCollectionPage({ params }: { params: Promise
       {curator && (
         <div className="border-hairline mt-6 max-w-2xl rounded border p-4">
           <p className="text-sm">
-            Curated by <span className="font-medium">{curator.displayName}</span>
+            Curated by{" "}
+            <Link href={`/curator/${curator.id}`} className="font-medium hover:underline">
+              {curator.displayName}
+            </Link>
           </p>
           <p className="text-ink-muted mt-1 text-sm leading-6">
             Agreed curator commission: {formatBps(curator.commissionBps)}. The exact
