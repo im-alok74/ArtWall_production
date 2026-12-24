@@ -47,7 +47,11 @@ describe("condition_reports table (0124)", () => {
     const { exh } = await makeShow();
     const id = tid("cr");
     await q(`insert into condition_reports (id, exhibition_id, stage, grade) values ($1, $2, 'before', 'good')`, [id, exh]);
-    await expect(q(`update condition_reports set grade = 'excellent' where id = $1`, [id])).rejects.toThrow(/append-only/);
+    // UPDATE of anything but the two clearable columns is not even granted;
+    // the trigger is the second line if a grant ever comes back.
+    await expect(q(`update condition_reports set grade = 'excellent' where id = $1`, [id])).rejects.toThrow(
+      /append-only|permission denied/
+    );
     await expect(q(`delete from condition_reports where id = $1`, [id])).rejects.toThrow(/append-only/);
     const [row] = await q<{ grade: string }>(`select grade from condition_reports where id = $1`, [id]);
     expect(row.grade).toBe("good");
