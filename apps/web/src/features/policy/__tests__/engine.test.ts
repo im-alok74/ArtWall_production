@@ -112,7 +112,7 @@ describe("canExhibit (section 14 hard gate)", () => {
 });
 
 describe("canSecondarySell", () => {
-  it("allows a published, verified, COA'd work", () => {
+  it("allows a published, verified, blockchain-approved work", () => {
     expect(canSecondarySell({ trust: FULL_TRUST, isPublished: true, artworkBlocked: false }).allow).toBe(true);
   });
   it("denies an unpublished work", () => {
@@ -125,10 +125,15 @@ describe("canSecondarySell", () => {
       canSecondarySell({ trust: { ...FULL_TRUST, identityVerified: false }, isPublished: true, artworkBlocked: false }).reasons
     ).toContain("IDENTITY_NOT_VERIFIED");
   });
-  it("denies without a COA", () => {
+  it("does not need a COA once provenance is approved (§2: Any COA)", () => {
     expect(
-      canSecondarySell({ trust: { ...FULL_TRUST, coaIssued: false }, isPublished: true, artworkBlocked: false }).reasons
-    ).toContain("COA_NOT_ISSUED");
+      canSecondarySell({ trust: { ...FULL_TRUST, coaIssued: false }, isPublished: true, artworkBlocked: false }).allow
+    ).toBe(true);
+  });
+  it("denies a holographic COA with no blockchain record (rule 7)", () => {
+    expect(
+      canSecondarySell({ trust: { ...FULL_TRUST, blockchainAnchored: false }, isPublished: true, artworkBlocked: false }).reasons
+    ).toEqual(["BLOCKCHAIN_NOT_ANCHORED"]);
   });
 });
 
