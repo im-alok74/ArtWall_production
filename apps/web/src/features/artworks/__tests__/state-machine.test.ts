@@ -10,6 +10,8 @@ import {
   CUSTODY_TRANSITIONS,
   canTransitionArtwork,
   assertArtworkTransition,
+  commerceStatesInto,
+  COMMERCE_AFTER_UNWOUND_SALE,
   IllegalArtworkTransitionError,
 } from "../state-machine";
 
@@ -47,14 +49,25 @@ for (const { name, states, transitions } of DOMAINS) {
 describe("IllegalArtworkTransitionError", () => {
   it("names the domain and both states", () => {
     try {
-      assertArtworkTransition("commerce", "sold", "listed");
+      assertArtworkTransition("commerce", "sold", "withdrawn");
       expect.unreachable();
     } catch (error) {
       expect(error).toBeInstanceOf(IllegalArtworkTransitionError);
       const err = error as IllegalArtworkTransitionError;
       expect(err.domain).toBe("commerce");
       expect(err.from).toBe("sold");
-      expect(err.to).toBe("listed");
+      expect(err.to).toBe("withdrawn");
     }
+  });
+});
+
+describe("commerce on a sale and its refund (Bible §18)", () => {
+  it("a sale can come from an unlisted or a listed work, never a withdrawn one", () => {
+    expect(commerceStatesInto("sold")).toEqual(["unlisted", "listed"]);
+  });
+
+  it("a refund that unwinds the sale puts the work back on the market", () => {
+    expect(COMMERCE_AFTER_UNWOUND_SALE).toBe("listed");
+    expect(canTransitionArtwork("commerce", "sold", COMMERCE_AFTER_UNWOUND_SALE)).toBe(true);
   });
 });
