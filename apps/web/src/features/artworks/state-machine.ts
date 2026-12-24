@@ -36,6 +36,34 @@ export const COMMERCE_TRANSITIONS: Record<CommerceStatus, readonly CommerceStatu
 /** Where commerce_status goes when a refund unwinds a sale. */
 export const COMMERCE_AFTER_UNWOUND_SALE: CommerceStatus = "listed";
 
+/** The availability an artist sets by hand in the studio form (legacy `artworks.status`). */
+export const ARTIST_AVAILABILITY = ["available", "reserved", "sold"] as const;
+export type ArtistAvailability = (typeof ARTIST_AVAILABILITY)[number];
+
+/**
+ * Where commerce_status goes when the artist sets availability by hand
+ * (Bible §18: commerce is its own domain, so it moves in the same write and
+ * only along its own graph).
+ *
+ * - "sold" (sold offline) moves commerce to sold.
+ * - "available" or "reserved" on a sold work unwinds the sale the same way a
+ *   refund does (sold -> listed). A reservation is a hold, not a sale, so it
+ *   never moves commerce on its own.
+ * - "available" or "reserved" on a withdrawn work puts it back (withdrawn ->
+ *   unlisted).
+ *
+ * Throws IllegalArtworkTransitionError when the graph does not allow the move,
+ * for example marking a withdrawn work sold.
+ */
+export function commerceForAvailability(current: string, availability: ArtistAvailability): CommerceStatus {
+  let next = current as CommerceStatus;
+  if (availability === "sold") next = "sold";
+  else if (current === "sold") next = COMMERCE_AFTER_UNWOUND_SALE;
+  else if (current === "withdrawn") next = "unlisted";
+  if (next !== current) assertArtworkTransition("commerce", current, next);
+  return next;
+}
+
 export const EXHIBITION_STATES = ["not_exhibited", "scheduled", "on_display", "returned"] as const;
 export type ExhibitionStatus = (typeof EXHIBITION_STATES)[number];
 export const EXHIBITION_TRANSITIONS: Record<ExhibitionStatus, readonly ExhibitionStatus[]> = {
