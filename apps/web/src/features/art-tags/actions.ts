@@ -35,6 +35,10 @@ import { getKmsClient } from "@/lib/blockchain/kms";
 import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
 import { alertAdmins } from "@/features/physical-wall/notifications";
+import { canBind } from "@/features/policy/engine";
+import { logPolicyDecision } from "@/features/policy/log";
+import { REASON_COPY } from "@/features/policy/reason-codes";
+import { isArtworkBlocked } from "@/features/policy/trust";
 
 /** `db`, a drizzle transaction, or drizzle over a pg client inside `inTransaction`. */
 type Tx = Pick<typeof db, "select" | "update" | "insert">;
@@ -77,6 +81,30 @@ function newId(prefix: string): string {
   return `${prefix}_${Buffer.from(bytes).toString("base64url")}`;
 }
 
+/**
+ * The PolicyEngine's binding gate (rules 2, 12, 13, 15), asked before a tag is
+ * tied to a work. Binding needs neither an exhibition nor a blockchain record,
+ * and an already bound work may take a replacement tag (rule 15), so neither
+ * is checked. Only the owner binds; there is no staff path today. A work the
+ * caller does not own reads as "not found", so a stranger cannot probe ids.
+ */
+async function assertCanBind(artworkId: string, userId: string) {
+  const [artwork] = await db.select({ ownerId: artworks.userId }).from(artworks).where(eq(artworks.id, artworkId));
+  const artworkBlocked = artwork ? await isArtworkBlocked(artworkId) : false;
+  const actorIsOwner = artwork?.ownerId === userId;
+  const decision = canBind({ artworkBlocked, actorIsOwner });
+  await logPolicyDecision({
+    gate: "canBind",
+    subjectType: "artwork",
+    subjectId: artworkId,
+    actorId: userId,
+    decision,
+    inputs: { artworkBlocked, actorIsOwner },
+  });
+  if (!artwork || !actorIsOwner) throw new PreconditionError("Artwork not found");
+  if (!decision.allow) throw new PreconditionError(REASON_COPY[decision.reasons[0]]);
+}
+
 export async function getArtTags() {
   return readSafely("getArtTags", [], async () => {
     const userId = await getUserId();
@@ -112,13 +140,7 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
   return attempt("createTag", async () => {
     const input = parseInput(createTagSchema, raw);
     const userId = await getUserId();
-    if (input.artworkId) {
-      const [artwork] = await db
-        .select({ id: artworks.id })
-        .from(artworks)
-        .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
-      if (!artwork) throw new PreconditionError("Artwork not found");
-    }
+    if (input.artworkId) await assertCanBind(input.artworkId, userId);
     const [taken] = await db
       .select({ id: artTags.id })
       .from(artTags)
@@ -192,12 +214,8 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
       throw new PreconditionError("This tag has been revoked and cannot be bound.");
     }
 
-    // Only to your own work: a scan shows whatever the tag is bound to.
-    const [artwork] = await db
-      .select({ id: artworks.id })
-      .from(artworks)
-      .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
-    if (!artwork) throw new PreconditionError("Artwork not found");
+    // Only to your own, unblocked work: a scan shows whatever the tag is bound to.
+    await assertCanBind(input.artworkId, userId);
 
     // Re-pointing a tag unbinds the work it held before: read it, move the tag, pause
     // that work's live shows and queue the chain writes in one transaction.
