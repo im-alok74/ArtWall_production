@@ -61,6 +61,20 @@ async function receivedBooking() {
   return { artist, artworkId, slot, bk, token };
 }
 
+/** Verified artist, a bound tag and a commitment confirmed on chain: everything but the scan at the wall. */
+async function eligible(artworkId: string, artistId: string) {
+  await q(`update "user" set identity_verified = true where id = $1`, [artistId]);
+  const tag = tid("tag");
+  await q(
+    `insert into art_tags (id, tag_type, tag_uid, artwork_id, bound_by, binding_status, bound_at)
+     values ($1, 'qr', $1, $2, $3, 'bound', now() - interval '2 days')`,
+    [tag, artworkId, artistId],
+  );
+  const mint = tid("mint");
+  await q(`insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status) values ($1, $2, $3, $1, 'pending')`, [mint, artworkId, artistId]);
+  await q(`update mint_commitments set status = 'minted', token_id = '1', mint_tx_hash = '0xabc' where id = $1`, [mint]);
+}
+
 const outboxFor = (bk: string, slot: string) =>
   q<{ kind: string; status: string; depends_on: string[] | null }>(
     `select kind, status, depends_on from chain_outbox where payload->>'exhibitionId' = $1 order by created_at`,
@@ -103,7 +117,57 @@ describe("go-live and the chain (§15, §119)", () => {
     expect(await outboxFor(bk, slot)).toEqual([]);
     expect(await q(`select 1 from chain_outbox where payload->>'artworkId' = $1`, [artworkId])).toEqual([]);
     // The refusal is on the policy log.
-    expect(await q(`select 1 from policy_decisions where subject_id = $1 and gate = 'canExhibit'`, [artworkId])).toHaveLength(1);
+    expect(await q(`select 1 from policy_decisions where subject_id = $1 and gate = 'canActivateExhibition'`, [artworkId])).toHaveLength(1);
+  });
+
+  it("an eligible artwork still needs its own tag scanned at the wall before it goes live (§29/§86)", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "false"); // the gate, not the chain writes, is under test here
+    const { artist, slot, bk, token, artworkId } = await receivedBooking();
+    await eligible(artworkId, artist.id);
+    const tag = await q<{ id: string }>(`select id from art_tags where artwork_id = $1`, [artworkId]);
+    // A scan from before the work was received at the wall does not count.
+    await q(`insert into art_tag_scans (id, tag_id, scanned_at) values ($1, $2, now() - interval '1 day')`, [tid("tscan"), tag[0].id]);
+
+    actAs(await makeUser("staff"));
+    const f = new FormData();
+    f.set("token", token);
+    f.set("slotId", slot);
+    const refused = await verifyAndGoLive({ status: "idle" } as never, f);
+    expect(refused.status).toBe("error");
+    expect((refused as { message: string }).message).toMatch(/BINDING_SCAN_NOT_VERIFIED/);
+    expect((refused as { message: string }).message).not.toMatch(/BLOCKCHAIN_NOT_ANCHORED|IDENTITY_NOT_VERIFIED|CHAIN_NOT_VERIFIED/);
+    expect(await q(`select state from pw_slots where id = $1`, [slot])).toEqual([{ state: "received" }]);
+
+    // Staff scan the work's tag at the wall; now it goes live, and the pass is logged.
+    await q(`insert into art_tag_scans (id, tag_id) values ($1, $2)`, [tid("tscan"), tag[0].id]);
+    const live = await verifyAndGoLive({ status: "idle" } as never, f);
+    expect(live.status, JSON.stringify(live)).toBe("ok");
+    expect(await q(`select state from pw_slots where id = $1`, [slot])).toEqual([{ state: "live" }]);
+    expect(
+      await q(
+        `select allowed, reasons from policy_decisions where subject_id = $1 and gate = 'canActivateExhibition' order by decided_at desc limit 1`,
+        [artworkId]
+      )
+    ).toEqual([{ allowed: true, reasons: [] }]);
+    expect(bk).toBeTruthy();
+  });
+
+  it("a pending commitment is not a chain check: the work stays off the wall", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "false");
+    const { artist, slot, token, artworkId } = await receivedBooking();
+    await eligible(artworkId, artist.id);
+    await q(`update mint_commitments set status = 'pending' where artwork_id = $1`, [artworkId]);
+    const [tag] = await q<{ id: string }>(`select id from art_tags where artwork_id = $1`, [artworkId]);
+    await q(`insert into art_tag_scans (id, tag_id) values ($1, $2)`, [tid("tscan"), tag.id]);
+
+    actAs(await makeUser("staff"));
+    const f = new FormData();
+    f.set("token", token);
+    f.set("slotId", slot);
+    const r = await verifyAndGoLive({ status: "idle" } as never, f);
+    expect(r.status).toBe("error");
+    expect((r as { message: string }).message).toMatch(/CHAIN_NOT_VERIFIED/);
+    expect(await q(`select state from pw_slots where id = $1`, [slot])).toEqual([{ state: "received" }]);
   });
 
   it("ending a live slot ends that booking's exhibition, not a newer booking's", async () => {
