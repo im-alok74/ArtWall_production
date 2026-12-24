@@ -14,6 +14,7 @@ import { FollowButton } from "@/features/social/follow-button";
 import { VerificationPanel } from "@/features/social/verification-panel";
 import { getPublicArtistProfile } from "@/lib/artist-profiles";
 import { cachedCatalog } from "@/lib/catalog-cache";
+import { canonicalCitySlug, cityPath } from "@/lib/city-slug";
 import { getSessionUser } from "@/lib/session";
 
 // Catalogue cache (PERF-2.06): same for every visitor, expired on profile/artwork writes.
@@ -73,6 +74,8 @@ export default async function ArtistProfilePage({
   if (!artist) notFound();
   const { profile, artworks, collections, identity } = artist;
   const websiteLabel = profile.website?.replace(/^https?:\/\/(www\.)?/, "");
+  // Bible §8 /artists/:city. The artist is published, so their city page has at least them.
+  const citySlug = profile.location ? canonicalCitySlug(profile.location) : null;
 
   // Per-viewer, so outside the catalogue cache above (same reasoning as the
   // artwork page). Both readers swallow their own failures, so a social
@@ -115,7 +118,16 @@ export default async function ArtistProfilePage({
               </p>
             )}
             <div className="mt-7 flex flex-wrap gap-4 text-sm">
-              {profile.location && (
+              {profile.location && citySlug && (
+                <Link
+                  href={cityPath(citySlug)}
+                  className="text-muted-foreground inline-flex items-center gap-2 hover:underline"
+                >
+                  <MapPin className="text-ember size-4" />
+                  {profile.location}
+                </Link>
+              )}
+              {profile.location && !citySlug && (
                 <span className="text-muted-foreground inline-flex items-center gap-2">
                   <MapPin className="text-ember size-4" />
                   {profile.location}
