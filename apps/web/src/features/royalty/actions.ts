@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { attempt, inTransaction, newId, parseInput, PreconditionError, type Result } from "@/features/physical-wall/actions/shared";
 import { recordAuditIn } from "@/features/physical-wall/audit";
-import { getActor, hasAdminRole, NotAuthorisedError, requireAdminRole } from "@/features/physical-wall/authorize";
+import { getActor, hasAdminRole, NotAuthorisedError, requireAdminRole, requireAdminStepUp } from "@/features/physical-wall/authorize";
 import { decideRoyaltyRequest, royaltyRequestSchema, royaltyReviewSchema } from "@/features/royalty/royalty";
 
 const ADMIN_PAGE = "/physical-wall/admin/console/blockchain-admin/royalties";
@@ -22,6 +22,8 @@ export async function requestRoyaltyChange(raw: unknown): Promise<Result<{ id: s
     if (!actor) throw new NotAuthorisedError("artist");
     const id = newId("roy");
     const isAdmin = await hasAdminRole(actor, "blockchain_admin");
+    // Bible §106 step-up: a Blockchain Admin's change applies at once, receiver included.
+    if (isAdmin) requireAdminStepUp(actor);
     let status: "approved" | "pending" = "pending";
     await inTransaction(async (client) => {
       const { rows } = await client.query<{ userId: string }>(`select "userId" from artworks where id = $1 for update`, [input.artworkId]);
@@ -83,6 +85,8 @@ export async function reviewRoyaltyRequest(raw: unknown): Promise<Result<null>> 
   return attempt("reviewRoyaltyRequest", async () => {
     const input = parseInput(royaltyReviewSchema, raw);
     const admin = await requireAdminRole("blockchain_admin");
+    // Bible §106 step-up: approving a request can change who receives royalties.
+    requireAdminStepUp(admin);
     await inTransaction(async (client) => {
       const { rows } = await client.query<{ artwork_id: string; royalty_bps: number; receiver_address: string | null; status: string }>(
         `select artwork_id, royalty_bps, receiver_address, status from artwork_royalty_requests where id = $1 for update`,

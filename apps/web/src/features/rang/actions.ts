@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { attempt, inTransaction, newId, parseInput, PreconditionError, type Result } from "@/features/physical-wall/actions/shared";
 import { recordAuditIn } from "@/features/physical-wall/audit";
-import { getActor, NotAuthorisedError, requireAdminRole } from "@/features/physical-wall/authorize";
+import { getActor, NotAuthorisedError, requireAdminRole, requireAdminStepUp } from "@/features/physical-wall/authorize";
 import { payWithdrawalSchema, rejectWithdrawalSchema, withdrawSchema } from "@/features/rang/rang";
 import { ledgerWithdrawalPaid, moveRang } from "@/features/rang/store";
 
@@ -50,6 +50,8 @@ export async function payRangWithdrawal(raw: unknown): Promise<Result<null>> {
   return attempt("payRangWithdrawal", async () => {
     const input = parseInput(payWithdrawalSchema, raw);
     const admin = await requireAdminRole("finance_admin");
+    // Bible §106 step-up: money leaves the platform.
+    requireAdminStepUp(admin);
     await inTransaction(async (client) => {
       const { rows } = await client.query<{ user_id: string; amount_paise: string; status: string }>(
         `select user_id, amount_paise, status from rang_withdrawals where id = $1 for update`,

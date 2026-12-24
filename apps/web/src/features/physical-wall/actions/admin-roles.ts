@@ -7,6 +7,7 @@ import { recordAudit } from "@/features/physical-wall/audit";
 import {
   ADMIN_ROLES,
   requireAdminRole,
+  requireAdminStepUp,
   type AdminRoleName,
 } from "@/features/physical-wall/authorize";
 import type { ActionState } from "@/features/physical-wall/action-state";
@@ -48,6 +49,8 @@ export async function grantAdminRole(
 ): Promise<Result<{ assignmentId: string }>> {
   return attempt("grantAdminRole", async () => {
     const actor = await requireAdminRole("super_admin");
+    // Bible §106 step-up: changing who holds admin power.
+    requireAdminStepUp(actor);
     const input = parseInput(grantSchema, { targetUserId, role });
 
     // No self-grant, full stop — even a super_admin cannot hand themselves
@@ -111,6 +114,8 @@ export async function revokeAdminRole(
 ): Promise<Result<{ revoked: boolean }>> {
   return attempt("revokeAdminRole", async () => {
     const actor = await requireAdminRole("super_admin");
+    // Bible §106 step-up: changing who holds admin power.
+    requireAdminStepUp(actor);
     const input = parseInput(grantSchema, { targetUserId, role });
 
     if (input.targetUserId === actor.id) {
