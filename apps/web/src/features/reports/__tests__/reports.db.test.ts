@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeProfile, makeUser, purgeTestData, q } from "@/test/fixtures";
+import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 import { submitReport } from "@/features/reports/actions";
 
 afterAll(purgeTestData);
@@ -64,5 +64,57 @@ describe("reporting an artwork", () => {
       if (!r.ok) refused++;
     }
     expect(refused).toBe(2);
+  });
+});
+
+describe("reporting a profile or an exhibition (§A9)", () => {
+  it("takes a published profile by its handle and refuses an unpublished one", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { published: true });
+    const [{ handle }] = await q<{ handle: string }>(`select handle from artist_profiles where "userId" = $1`, [artist.id]);
+    const hidden = await makeUser();
+    await makeProfile(hidden.id, { published: false });
+    const [{ handle: hiddenHandle }] = await q<{ handle: string }>(`select handle from artist_profiles where "userId" = $1`, [hidden.id]);
+
+    actAs(await makeUser());
+    const r = await submitReport({ subjectType: "profile", subjectId: handle, reason: "impersonation" });
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    expect(await q(`select 1 from content_reports where subject_type = 'profile' and subject_id = $1`, [handle])).toHaveLength(1);
+    expect((await submitReport({ subjectType: "profile", subjectId: hiddenHandle, reason: "spam" })).ok).toBe(false);
+  });
+
+  it("takes a published exhibition and refuses a draft", async () => {
+    const owner = await makeUser();
+    const show = async (status: string) => {
+      const id = tid("exh");
+      await q(`insert into exhibitions (id, user_id, title, status, kind) values ($1, $2, 'Show', $3, 'virtual')`, [id, owner.id, status]);
+      return id;
+    };
+    const [published, draft] = [await show("published"), await show("draft")];
+
+    actAs(await makeUser());
+    expect((await submitReport({ subjectType: "exhibition", subjectId: published, reason: "misleading" })).ok).toBe(true);
+    expect((await submitReport({ subjectType: "exhibition", subjectId: draft, reason: "misleading" })).ok).toBe(false);
+  });
+
+  it("refuses a report on your own profile, exhibition or artwork", async () => {
+    const me = await makeUser();
+    await makeProfile(me.id, { published: true });
+    const [{ handle }] = await q<{ handle: string }>(`select handle from artist_profiles where "userId" = $1`, [me.id]);
+    const exh = tid("exh");
+    await q(`insert into exhibitions (id, user_id, title, status, kind) values ($1, $2, 'Show', 'published', 'virtual')`, [exh, me.id]);
+    const art = await makeArtwork(me.id);
+
+    actAs(me);
+    for (const subject of [
+      { subjectType: "profile", subjectId: handle },
+      { subjectType: "exhibition", subjectId: exh },
+      { subjectType: "artwork", subjectId: art },
+    ] as const) {
+      const r = await submitReport({ ...subject, reason: "spam" });
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error).toMatch(/your own/);
+    }
+    expect(await q(`select 1 from content_reports where subject_id = any($1::text[])`, [[handle, exh, art]])).toHaveLength(0);
   });
 });
