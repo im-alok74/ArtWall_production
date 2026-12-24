@@ -44,30 +44,54 @@ function Message({ message }: { message: { text: string; error: boolean } | null
   );
 }
 
-/** "Add to cart" and "Buy now" (buy-now checks out this one line only). */
-export function AddToCartButtons({ artworkId }: { artworkId: string }) {
+/**
+ * "Add to cart" and "Buy now" (buy-now checks out this one line only).
+ *
+ * `compact` is the artwork-card version: the same two actions as small text
+ * buttons, matching the signed-out card's "Buy" link, so a signed-in grid
+ * does not turn into a column of black buttons. The artwork page uses the
+ * full version, where Buy now is the one filled button.
+ */
+export function AddToCartButtons({ artworkId, compact = false }: { artworkId: string; compact?: boolean }) {
   const router = useRouter();
   const { pending, message, run } = useCartAction();
+  const buyNow = () =>
+    run(() => addToCart({ artworkId }), () => router.push(`/checkout?only=${encodeURIComponent(artworkId)}`));
+  const add = () => run(() => addToCart({ artworkId }), undefined, () => "Added to your cart.");
+
+  if (compact) {
+    const text =
+      "inline-flex min-h-11 items-center font-medium tracking-wider uppercase underline-offset-4 hover:underline disabled:opacity-50";
+    return (
+      <div data-testid="add-to-cart">
+        <div className="flex items-center gap-4">
+          <button type="button" disabled={pending} className={text} onClick={buyNow}>
+            Buy
+          </button>
+          <button type="button" disabled={pending} className={`${text} text-muted-foreground`} onClick={add}>
+            Add to cart
+          </button>
+        </div>
+        <Message message={message} />
+      </div>
+    );
+  }
+
   return (
     <div className="mt-4" data-testid="add-to-cart">
-      <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          disabled={pending}
-          className="studio-button"
-          onClick={() => run(() => addToCart({ artworkId }), () => router.push(`/checkout?only=${encodeURIComponent(artworkId)}`))}
-        >
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" disabled={pending} className="studio-button w-full sm:w-auto" onClick={buyNow}>
           Buy now
         </button>
         <button
           type="button"
           disabled={pending}
-          className="studio-button"
-          onClick={() => run(() => addToCart({ artworkId }), undefined, () => "Added to your cart.")}
+          className="studio-button studio-button-secondary flex-1 sm:flex-none"
+          onClick={add}
         >
           Add to cart
         </button>
-        <Link href="/cart" className="text-ink-muted self-center text-sm underline">
+        <Link href="/cart" className="text-ink-muted px-2 text-sm underline">
           View cart
         </Link>
       </div>
