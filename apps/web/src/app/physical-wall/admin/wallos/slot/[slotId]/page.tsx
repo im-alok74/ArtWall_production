@@ -7,6 +7,8 @@ import { requireAnyAdminRolePage } from "@/features/physical-wall/authorize";
 import { QrCode } from "@/features/physical-wall/components/qr-code";
 import { qrUrl } from "@/features/physical-wall/qr";
 import { ensureSlotQrToken, getSlotPublicView } from "@/features/wallos/slot-qr";
+import { isSlotStatus } from "@/features/wallos/slot-status";
+import { SlotStatusForm } from "@/features/wallos/slot-status-form";
 
 export const metadata: Metadata = {
   title: "Slot QR label",
@@ -43,6 +45,7 @@ export default async function SlotQrPage({ params }: PageProps<"/physical-wall/a
         This code is permanent and belongs to the slot. When a new exhibition goes live here, the
         same sticker shows it. Opens: <a href={`/wall/${view.slotId}`} className="underline">/wall/{view.slotId}</a>
       </p>
+      <SlotStatusForm slotId={view.slotId} status={isSlotStatus(view.status) ? view.status : "active"} />
     </div>
   );
 }

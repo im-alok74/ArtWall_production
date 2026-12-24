@@ -45,6 +45,8 @@ export async function ensureSlotQrToken(slotId: string): Promise<string | null> 
 export type SlotPublicView = {
   slotId: string;
   slotLabel: string;
+  /** 0120: active | paused | decommissioned. */
+  status: string;
   wallName: string;
   roomName: string;
   venueName: string;
@@ -62,6 +64,7 @@ export async function getSlotPublicView(slotId: string): Promise<SlotPublicView 
     .select({
       slotId: wallosSlots.id,
       slotLabel: wallosSlots.label,
+      status: wallosSlots.status,
       wallName: walls.name,
       roomName: roomsZones.name,
       venueName: venues.name,

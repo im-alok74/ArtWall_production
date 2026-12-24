@@ -1477,6 +1477,8 @@ export const wallosSlots = pgTable("slots", {
   periodDays: integer("period_days").notNull().default(30),
   widthCm: integer("width_cm"),
   heightCm: integer("height_cm"),
+  /** 0120: active | paused | decommissioned. Only an active slot takes a new show. */
+  status: text("status").notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

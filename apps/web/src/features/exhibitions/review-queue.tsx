@@ -75,7 +75,7 @@ function QueueCard({ item, slots }: { item: ReviewQueueItem; slots: SlotOption[]
                 {slots.length ? "Choose a wall slot…" : "No wall slots yet: add them in WallOS"}
               </option>
               {slots.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} disabled={s.status !== "active"}>
                   {s.label}
                 </option>
               ))}
