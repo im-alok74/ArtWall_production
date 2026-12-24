@@ -11,6 +11,14 @@ import {
   type RateLimitRule,
 } from "@/lib/rate-limit";
 import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, signAdminTimer } from "@/lib/admin-idle";
+import { recordSignupConsent } from "@/features/onboarding/record-signup-consent";
+import {
+  hasSignupConsent,
+  SIGNUP_CONSENT_ERROR_CODE,
+  SIGNUP_CONSENT_PARAM,
+  SIGNUP_CONSENT_REQUIRED_MESSAGE,
+  SIGNUP_CONSENT_VERSION,
+} from "@/features/onboarding/signup-consent";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
 
@@ -58,18 +66,30 @@ export async function signInWithPassword(
   return { error: error ? { code: error.code, message: error.message } : null };
 }
 
+/**
+ * Create an account. `consent` is the sign-up consent box (Bible §121): without
+ * an explicit `true` nothing reaches Supabase, so the box cannot be skipped by
+ * calling the action directly.
+ */
 export async function signUpWithPassword(
   email: string,
   password: string,
   name: string,
-  next?: string
+  next?: string,
+  consent?: unknown
 ): Promise<AuthActionResult & { needsConfirmation?: boolean }> {
+  if (!hasSignupConsent(consent)) {
+    return { error: { code: SIGNUP_CONSENT_ERROR_CODE, message: SIGNUP_CONSENT_REQUIRED_MESSAGE } };
+  }
+
   const limited = await limit("sign-up", POLICIES.signup);
   if (limited) return limited;
 
   const supabase = await createClient();
   const origin = (await headers()).get("origin") ?? "";
   const returnTo = safeLocalPath(next);
+  const callback = new URLSearchParams({ [SIGNUP_CONSENT_PARAM]: SIGNUP_CONSENT_VERSION });
+  if (returnTo) callback.set("next", returnTo);
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
@@ -77,11 +97,25 @@ export async function signUpWithPassword(
       // Copied into `public.user.name` by the handle_new_user trigger
       // (migration 0074), so the profile row is correct from the first insert.
       data: { name },
-      emailRedirectTo: `${origin}/api/auth/callback${
-        returnTo ? `?next=${encodeURIComponent(returnTo)}` : ""
-      }`,
+      // The consent version rides along so the confirmation landing can
+      // record it again if the write below did not happen.
+      emailRedirectTo: `${origin}/api/auth/callback?${callback.toString()}`,
     },
   });
+
+  // The profile row exists as soon as Supabase has the auth user (the trigger
+  // runs in the same transaction), so the consent is recorded now, while the
+  // person who ticked the box is the one making the request.
+  if (!error && data.user) {
+    try {
+      await recordSignupConsent(data.user.id);
+    } catch (consentError) {
+      // The account already exists on Supabase's side and cannot be rolled
+      // back from here. The confirmation callback records it again.
+      console.error("[auth] Could not record sign-up consent", consentError);
+    }
+  }
+
   return {
     error: error ? { code: error.code, message: error.message } : null,
     // No session means Supabase is waiting for the emailed confirmation.
