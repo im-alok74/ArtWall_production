@@ -8,6 +8,8 @@ import {
   visibleChildren,
 } from "@/config/nav";
 import { features, siteConfig } from "@/config/site";
+import { artFormPath } from "@/features/marketplace/art-forms";
+import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { notBlocked } from "@/features/marketplace/not-blocked";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, curators, exhibitions } from "@/lib/db/schema";
@@ -56,6 +58,8 @@ export default async function sitemap(props?: {
         "/",
         "/artists",
         "/discover",
+        // Bible §8 /art/:artform, one landing page per marketplace category.
+        ...ARTWORK_CATEGORIES.map(artFormPath),
         ...navItems.map((item) => item.href),
         ...navItems.flatMap((item) =>
           visibleChildren(item, {
