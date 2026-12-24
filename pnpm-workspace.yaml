@@ -44,3 +44,7 @@ overrides:
   "decode-uri-component@<0.5.1": ">=0.5.1"
   "follow-redirects@<1.16.2": ">=1.16.2"
   "source-map-js@<1.2.2": ">=1.2.2"
+  # 2026-12-24: es-toolkit compat `template` code injection (high), reached
+  # through wagmi > @walletconnect/ethereum-provider > @reown/appkit >
+  # @walletconnect/universal-provider. 1.x is semver-compatible, so pin up.
+  "es-toolkit@>=1.26.0 <1.53.1": ">=1.53.1 <2"
