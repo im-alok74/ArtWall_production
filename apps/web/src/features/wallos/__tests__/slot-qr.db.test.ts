@@ -85,8 +85,6 @@ describe("permanent slot QR (Rule 22)", () => {
     const a = await makeArtwork(named.id, { title: "By a published artist", pricePaise: 500000 });
     const b = await makeArtwork(unnamed.id, { title: "By an unpublished artist" });
     const blocked = await makeArtwork(named.id, { title: "Blocked work" });
-    const admin = await makeUser("admin");
-    await q(`insert into artwork_blocks (id, artwork_id, reason, blocked_by) values ($1, $2, 'test block', $3)`, [tid("abk"), blocked, admin.id]);
     const exh = tid("exh");
     await q(
       `insert into exhibitions (id, user_id, title, status, kind, wall_slot_id, start_date, end_date)
@@ -96,6 +94,9 @@ describe("permanent slot QR (Rule 22)", () => {
     for (const art of [a, b, blocked]) {
       await q(`insert into exhibition_artworks (exhibition_id, artwork_id, display_order) values ($1, $2, 0)`, [exh, art]);
     }
+    // Blocked after it was hung (a block refuses new exhibition rows).
+    const admin = await makeUser("admin");
+    await q(`insert into artwork_blocks (id, artwork_id, reason, blocked_by) values ($1, $2, 'test block', $3)`, [tid("abk"), blocked, admin.id]);
 
     const view = await getSlotPublicView(slot);
     const byTitle = Object.fromEntries(view!.artworks.map((w) => [w.title, w.artistName]));
