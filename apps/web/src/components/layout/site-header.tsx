@@ -522,6 +522,12 @@ export function SiteHeader({
                 >
                   Go to studio
                 </Link>
+                <Link
+                  href="/dashboard"
+                  className="border-border hover:border-foreground inline-flex h-12 items-center justify-center border px-5 text-sm transition-colors"
+                >
+                  My purchases
+                </Link>
                 {user.role !== "admin" && user.role !== "staff" && (
                   <Link
                     href="/studio/settings"
@@ -681,6 +687,13 @@ function UserMenu({ user }: { user: UserProp }) {
               Dashboard
             </Link>
           )}
+          <Link
+            href="/dashboard"
+            onClick={() => setOpen(false)}
+            className="hover:bg-secondary block px-3 py-2 text-sm transition-colors"
+          >
+            My purchases
+          </Link>
           <Link
             href="/studio"
             onClick={() => setOpen(false)}
