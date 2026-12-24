@@ -129,7 +129,7 @@ export function TrustPanel({ levels }: { levels: TrustDimensionLevels }) {
         <Dimension
           label="Transaction eligibility"
           value={levels.transactionEligible ? "Eligible" : "Not yet eligible"}
-          detail="Published, identity verified, and COA issued."
+          detail="Published, identity verified, and blockchain provenance anchored."
           ok={levels.transactionEligible}
         />
       </div>

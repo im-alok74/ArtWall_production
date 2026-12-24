@@ -154,20 +154,45 @@ describe("loadTrustDimensionLevels", () => {
     expect((await loadTrustDimensionLevels(art)).bindingLevel).toBe(3);
   });
 
-  it("transaction_eligible is true only once published + identity verified + COA issued, mirroring canSecondarySell", async () => {
+  it("transaction_eligible is true only once published + identity verified + provenance >= P3, mirroring canSecondarySell", async () => {
     const artist = await makeUser();
     const art = await makeArtwork(artist.id);
     expect((await loadTrustDimensionLevels(art)).transactionEligible).toBe(false);
 
     await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
     await q(`update artworks set lifecycle_status = 'published' where id = $1`, [art]);
-    expect((await loadTrustDimensionLevels(art)).transactionEligible).toBe(false); // no COA yet
+    expect((await loadTrustDimensionLevels(art)).transactionEligible).toBe(false); // nothing on chain yet
 
+    // A COA alone (P1) is not enough any more: holographic COA is not blockchain provenance (rule 7).
     const coaId = tid("coa");
     await q(
       `insert into coa_certificates (id, artwork_id, user_id, metadata_hash, status, issued_at) values ($1, $2, $3, $1, 'issued', now())`,
       [coaId, art, artist.id]
     );
-    expect((await loadTrustDimensionLevels(art)).transactionEligible).toBe(true);
+    expect(await loadTrustDimensionLevels(art)).toMatchObject({ provenanceLevel: 1, transactionEligible: false });
+
+    // A commitment that is only pending (P2) is not anchored either.
+    const mint = tid("mint");
+    await q(`insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status) values ($1, $2, $3, $1, 'pending')`, [mint, art, artist.id]);
+    expect(await loadTrustDimensionLevels(art)).toMatchObject({ provenanceLevel: 2, transactionEligible: false });
+
+    // Confirmed on chain (P3): eligible.
+    await q(`update mint_commitments set status = 'committed' where id = $1`, [mint]);
+    expect(await loadTrustDimensionLevels(art)).toMatchObject({ provenanceLevel: 3, transactionEligible: true });
+
+    // Identity still counts on its own.
+    await q(`update "user" set identity_verified = false where id = $1`, [artist.id]);
+    expect((await loadTrustDimensionLevels(art)).transactionEligible).toBe(false);
+  });
+
+  it("transaction_eligible holds for any COA tier, including none, once provenance is anchored (§2 matrix)", async () => {
+    const artist = await makeUser();
+    const art = await makeArtwork(artist.id);
+    await q(`update "user" set identity_verified = true where id = $1`, [artist.id]);
+    await q(`update artworks set lifecycle_status = 'published' where id = $1`, [art]);
+    const mint = tid("mint");
+    await q(`insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status) values ($1, $2, $3, $1, 'pending')`, [mint, art, artist.id]);
+    await q(`update mint_commitments set status = 'minted', token_id = '1', mint_tx_hash = '0xabc' where id = $1`, [mint]);
+    expect(await loadTrustDimensionLevels(art)).toMatchObject({ coaTier: 0, provenanceLevel: 4, transactionEligible: true });
   });
 });
