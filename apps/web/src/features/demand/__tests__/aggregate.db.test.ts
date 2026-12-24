@@ -29,8 +29,9 @@ describe("runDemandAggregation (DB-3.14)", () => {
       `select score, threshold_crossed_at from demand_aggregates where artwork_id = $1`,
       [artworkId]
     );
-    // weight x value x confidence (0129 defaults: view 0.3, wishlist 0.7); both fresh, so decay is ~1.
-    expect(row.score).toBeCloseTo(1 * 5 * 0.3 + 3 * 2 * 0.7, 3);
+    // weight x value x confidence (0129 defaults: view 0.3, wishlist 0.7), both
+    // fresh so decay is ~1, rounded to whole points: 1.5 + 4.2 = 5.7 -> 6.
+    expect(row.score).toBe(Math.round(1 * 5 * 0.3 + 3 * 2 * 0.7));
     expect(row.threshold_crossed_at).toBeNull();
 
     await q(`delete from demand_aggregates where artwork_id = $1`, [artworkId]);

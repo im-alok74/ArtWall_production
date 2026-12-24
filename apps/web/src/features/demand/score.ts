@@ -10,7 +10,8 @@ import type { SignalWeights } from "@/features/demand/weights";
  *
  * Pure, so it is the reference the aggregation job's SQL is tested against
  * (aggregate.ts runs the same formula in the database, over every signal, in
- * one statement; a DB test checks the two agree).
+ * one statement, and stores the total rounded to whole points; a DB test
+ * checks the two agree).
  *
  * Bible §44: the number this returns is internal. Nothing public renders it.
  */

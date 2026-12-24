@@ -11,8 +11,11 @@
 --   confidences     signal type to a factor from 0 to 1
 --   half_life_days  a signal counts half as much after this many days
 --
--- demand_aggregates.score becomes double precision: with decay and
--- confidence a score is no longer a whole number. Internal only (§44).
+-- demand_aggregates.score stays an integer (DB-2.08 keeps floating point out
+-- of every column): the job sums the fractional contributions and rounds the
+-- total, so the score is whole points. A single anonymous view (0.3) rounds
+-- away on its own, but four of them add up to a point, which is the intent.
+-- Internal only (§44).
 --
 -- No begin/commit: scripts/migrate.mjs runs each file in one transaction.
 
@@ -59,6 +62,3 @@ begin
   return new;
 end;
 $$;
-
-alter table demand_aggregates alter column score type double precision;
-alter table demand_aggregates alter column score set default 0;
