@@ -13,7 +13,7 @@ afterAll(purgeTestData);
  * real behavior to verify is the aggregation itself, against a real database.
  */
 describe("runDemandAggregation (DB-3.14)", () => {
-  it("sums weight*value per artwork into demand_aggregates", async () => {
+  it("sums weight*value*confidence per artwork into demand_aggregates", async () => {
     const artworkId = tid("art");
     await q(`insert into demand_signals (artwork_id, signal_type, weight, value) values ($1, 'view', 1, 5)`, [
       artworkId,
@@ -29,7 +29,8 @@ describe("runDemandAggregation (DB-3.14)", () => {
       `select score, threshold_crossed_at from demand_aggregates where artwork_id = $1`,
       [artworkId]
     );
-    expect(row.score).toBe(11); // 1*5 + 3*2
+    // weight x value x confidence (0129 defaults: view 0.3, wishlist 0.7); both fresh, so decay is ~1.
+    expect(row.score).toBeCloseTo(1 * 5 * 0.3 + 3 * 2 * 0.7, 3);
     expect(row.threshold_crossed_at).toBeNull();
 
     await q(`delete from demand_aggregates where artwork_id = $1`, [artworkId]);

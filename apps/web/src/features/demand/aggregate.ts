@@ -1,6 +1,8 @@
 import "server-only";
 
 import { getSql } from "@/lib/db";
+import { MAX_HALF_LIVES } from "@/features/demand/score";
+import { DEFAULT_HALF_LIFE_DAYS } from "@/features/demand/weights";
 
 /**
  * Demand Engine aggregation job (PERF-3.04).
@@ -37,6 +39,13 @@ export interface DemandAggregateRow {
  * (DB-3.14), the table demand reads should be served from instead of
  * computing live.
  *
+ * The score is Bible §43's Σ(weight × value × confidence × recency_decay),
+ * computed in one statement; `demandScore` in score.ts is the same formula in
+ * TypeScript and the DB test holds the two to each other. Because decay
+ * depends on today's date, every run recomputes every artwork from its full
+ * signal log, so a work nobody has looked at for a month drifts down on its
+ * own.
+ *
  * Weights come from the open `demand_weight_versions` row (Bible §43,
  * migration 0125), not from the weight snapshotted on each signal, so a newly
  * published version re-weights every signal on the next run. The snapshot is
@@ -53,7 +62,21 @@ export async function runDemandAggregation(): Promise<{ processed: number }> {
     insert into demand_aggregates (artwork_id, score, threshold_crossed_at, computed_at)
     select
       s.artwork_id,
-      sum(coalesce((w.weights ->> s.signal_type)::integer, s.weight) * s.value) as score,
+      -- Bible §43, the same formula as demandScore() in score.ts:
+      -- weight x value x confidence x 0.5 ^ (age / half-life).
+      coalesce(sum(
+        coalesce((w.weights ->> s.signal_type)::double precision, s.weight)
+        * s.value
+        * coalesce((w.confidences ->> s.signal_type)::double precision, 1)
+        * power(
+            0.5::double precision,
+            least(
+              greatest(extract(epoch from (now() - s.recorded_at)), 0)::double precision
+                / (86400.0 * coalesce(w.half_life_days, ${DEFAULT_HALF_LIFE_DAYS}::integer)),
+              ${MAX_HALF_LIVES}::double precision
+            )
+          )
+      ), 0) as score,
       null::timestamptz as threshold_crossed_at,
       now()
     from demand_signals s

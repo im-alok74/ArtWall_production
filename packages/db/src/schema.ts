@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   date,
+  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -1279,7 +1280,8 @@ export const demandSignals = pgTable("demand_signals", {
 /** Demand Engine aggregate (DB-3.14, 0045), upserted by the aggregation job. */
 export const demandAggregates = pgTable("demand_aggregates", {
   artworkId: text("artwork_id").primaryKey(),
-  score: integer("score").notNull().default(0),
+  /** Σ weight × value × confidence × recency decay (Bible §43, 0129). Internal only (§44). */
+  score: doublePrecision("score").notNull().default(0),
   thresholdCrossedAt: timestamp("threshold_crossed_at", { withTimezone: true }),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -1292,6 +1294,14 @@ export const demandWeightVersions = pgTable("demand_weight_versions", {
   id: text("id").primaryKey(),
   version: integer("version").notNull(),
   weights: jsonb("weights").notNull(),
+  /** Signal type to a 0-1 confidence factor (0129). */
+  confidences: jsonb("confidences")
+    .notNull()
+    .default(
+      sql`'{"view": 0.3, "scan": 0.8, "nfc_tap": 1, "wishlist": 0.7, "share": 0.5, "inquiry": 0.9, "buy_click": 0.7, "offer": 1}'::jsonb`
+    ),
+  /** A signal counts half as much after this many days (0129). */
+  halfLifeDays: integer("half_life_days").notNull().default(14),
   effectiveFrom: timestamp("effective_from", { withTimezone: true }).notNull().defaultNow(),
   effectiveTo: timestamp("effective_to", { withTimezone: true }),
   note: text("note"),
