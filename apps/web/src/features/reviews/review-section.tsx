@@ -66,7 +66,6 @@ export function ReviewSection({
             <div className="flex items-center gap-2 text-sm">
               <Stars value={review.rating} />
               <span className="font-medium">{review.reviewerName}</span>
-              <span className="text-ink-muted text-xs">Verified purchase</span>
             </div>
             {review.body && <p className="text-ink-muted mt-2 text-sm">{review.body}</p>}
             {review.responseBody && (
