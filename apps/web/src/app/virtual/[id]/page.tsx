@@ -24,9 +24,15 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const building = await getVirtualBuilding((await params).id);
   if (!building) return { title: "Building not found" };
+  const title = `${building.name} · Virtual Wall`;
+  const description = `Walk through ${building.name} and see the art on its walls.`;
+  const canonical = `/virtual/${building.id}`;
   return {
-    title: `${building.name} · Virtual Wall`,
-    description: `Walk through ${building.name} and see the art on its walls.`,
+    title,
+    description,
+    alternates: { canonical },
+    // The image comes from opengraph-image.tsx beside this file.
+    openGraph: { title, description, url: canonical },
   };
 }
 
