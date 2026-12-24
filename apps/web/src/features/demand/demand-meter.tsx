@@ -1,33 +1,19 @@
-import type { DemandSignal } from "@/features/demand/aggregate";
+import type { DemandLabel } from "@/features/demand/label";
 
 /**
- * FE-3.06: the Demand Engine's signal, shown on artwork and exhibition
- * pages. Relative to the highest score currently recorded — see
- * `loadDemandSignal`'s doc comment for why there's no fixed scale to show
- * a percentage against.
+ * FE-3.06 / Bible §44: the Demand Engine's public face on an artwork page.
+ *
+ * It used to draw a fill bar of this work's score against the highest score in
+ * the table, which put a relative number on a public page. §44 allows a label
+ * and nothing else, so that is all this takes: it cannot render a score it is
+ * never given.
  */
-export function DemandMeter({ signal }: { signal: DemandSignal }) {
-  if (signal.maxScore <= 0) return null;
-  const fillPercent = Math.max(4, Math.round((signal.score / signal.maxScore) * 100));
-
+export function DemandMeter({ label }: { label: DemandLabel | null }) {
+  if (!label) return null;
   return (
-    <div className="mt-4">
-      <div className="flex items-center justify-between">
-        <p className="text-ink-muted text-xs font-medium tracking-wider uppercase">
-          Demand
-        </p>
-        {signal.thresholdCrossed && (
-          <span className="text-xs font-medium text-green-600">
-            Trending
-          </span>
-        )}
-      </div>
-      <div className="bg-band mt-1.5 h-1.5 w-full overflow-hidden rounded-full">
-        <div
-          className="h-full rounded-full bg-neutral-800"
-          style={{ width: `${fillPercent}%` }}
-        />
-      </div>
-    </div>
+    <p className="border-hairline mt-4 inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium">
+      <span aria-hidden className="size-1.5 rounded-full bg-green-600" />
+      {label}
+    </p>
   );
 }

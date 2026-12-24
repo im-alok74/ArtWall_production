@@ -1287,6 +1287,22 @@ export const demandAggregates = pgTable("demand_aggregates", {
 });
 
 /**
+ * Demand-triggered sale thresholds (Patent Cluster 2, 0127). Per venue, per
+ * art form (artworks.category), both, or the platform default; the most
+ * specific row wins (`demand_threshold_for()` in SQL). Internal only (§44).
+ */
+export const demandThresholds = pgTable("demand_thresholds", {
+  id: text("id").primaryKey(),
+  venueId: text("venue_id"),
+  artForm: text("art_form"),
+  threshold: doublePrecision("threshold").notNull(),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Versioned Demand Engine weights (Bible §43, 0125). One open row; published
  * rows never change except effective_to. Internal only (§44).
  */
