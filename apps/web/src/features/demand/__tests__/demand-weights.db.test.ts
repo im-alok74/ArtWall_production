@@ -104,7 +104,7 @@ describe("demand weight versions (Bible §43)", () => {
     const [agg] = await q<{ score: number }>(`select score from demand_aggregates where artwork_id = $1`, [artworkId]);
     // view: weight 7 x 2 x confidence 0.5 from the open version; 'mystery' is
     // not in it, so its row weight 2 counts at full confidence.
-    expect(agg.score).toBeCloseTo(7 * 2 * 0.5 + 2, 3);
+    expect(agg.score).toBe(7 * 2 * 0.5 + 2);
   });
 
   it("a published version can never be edited or deleted", async () => {

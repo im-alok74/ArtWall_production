@@ -44,7 +44,8 @@ export interface DemandAggregateRow {
  * computing live.
  *
  * The score is Bible §43's Σ(weight × value × confidence × recency_decay),
- * computed in one statement; `demandScore` in score.ts is the same formula in
+ * computed in one statement and rounded to whole points (the column is an
+ * integer, DB-2.08); `demandScore` in score.ts is the same formula in
  * TypeScript and the DB test holds the two to each other. Because decay
  * depends on today's date, every run recomputes every artwork from its full
  * signal log, so a work nobody has looked at for a month drifts down on its
@@ -73,7 +74,7 @@ export async function runDemandAggregation(
         s.artwork_id,
         -- Bible §43, the same formula as demandScore() in score.ts:
         -- weight x value x confidence x 0.5 ^ (age / half-life).
-        coalesce(sum(
+        round(coalesce(sum(
           coalesce((w.weights ->> s.signal_type)::double precision, s.weight)
           * s.value
           * coalesce((w.confidences ->> s.signal_type)::double precision, 1)
@@ -85,7 +86,7 @@ export async function runDemandAggregation(
                 ${MAX_HALF_LIVES}::double precision
               )
             )
-        ), 0) as score
+        ), 0))::integer as score
       from demand_signals s
       left join demand_weight_versions w on w.effective_to is null
       group by s.artwork_id

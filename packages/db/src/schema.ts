@@ -3,7 +3,6 @@ import {
   bigint,
   boolean,
   date,
-  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -1280,8 +1279,8 @@ export const demandSignals = pgTable("demand_signals", {
 /** Demand Engine aggregate (DB-3.14, 0045), upserted by the aggregation job. */
 export const demandAggregates = pgTable("demand_aggregates", {
   artworkId: text("artwork_id").primaryKey(),
-  /** Σ weight × value × confidence × recency decay (Bible §43, 0129). Internal only (§44). */
-  score: doublePrecision("score").notNull().default(0),
+  /** round(Σ weight × value × confidence × recency decay), Bible §43 / 0129. Internal only (§44). */
+  score: integer("score").notNull().default(0),
   thresholdCrossedAt: timestamp("threshold_crossed_at", { withTimezone: true }),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -1295,7 +1294,7 @@ export const demandThresholds = pgTable("demand_thresholds", {
   id: text("id").primaryKey(),
   venueId: text("venue_id"),
   artForm: text("art_form"),
-  threshold: doublePrecision("threshold").notNull(),
+  threshold: integer("threshold").notNull(),
   note: text("note"),
   createdBy: text("created_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

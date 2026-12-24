@@ -22,7 +22,8 @@ create table if not exists demand_thresholds (
   id text primary key,
   venue_id text references venues (id) on delete cascade,
   art_form text,
-  threshold double precision not null check (threshold > 0),
+  -- Whole points, the same unit as demand_aggregates.score (DB-2.08: no floats).
+  threshold integer not null check (threshold > 0),
   note text,
   created_by text,
   created_at timestamptz not null default now(),
@@ -44,7 +45,7 @@ on conflict (id) do nothing;
 -- The venue an artwork is exhibited at: through its exhibition's wall slot,
 -- up the WallOS hierarchy (0050, 0079). A virtual exhibition has no slot, so a
 -- work shown only virtually has no venue and gets an art-form or default row.
-create or replace function demand_threshold_for(p_artwork_id text) returns double precision
+create or replace function demand_threshold_for(p_artwork_id text) returns integer
 language sql stable as $$
   with art as (
     select a.category,

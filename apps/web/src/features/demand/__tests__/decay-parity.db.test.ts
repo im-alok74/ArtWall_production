@@ -59,9 +59,9 @@ describe("demand score decay and confidence (Bible §43, 0129)", () => {
       agg.computed_at
     );
 
-    expect(typeof agg.score).toBe("number");
     expect(agg.score).toBeGreaterThan(0);
-    expect(agg.score).toBeCloseTo(expected, 4);
+    // The column holds whole points (DB-2.08: no floating point columns).
+    expect(agg.score).toBe(Math.round(expected));
 
     await q(`delete from demand_aggregates where artwork_id = $1`, [artworkId]);
   });
@@ -69,9 +69,10 @@ describe("demand score decay and confidence (Bible §43, 0129)", () => {
   it("an old signal counts less than the same signal today", async () => {
     const fresh = tid("art");
     const stale = tid("art");
-    await q(`insert into demand_signals (artwork_id, signal_type, weight, value) values ($1, 'scan', 3, 1)`, [fresh]);
+    // value 100 so rounding to whole points does not hide the ratio.
+    await q(`insert into demand_signals (artwork_id, signal_type, weight, value) values ($1, 'scan', 3, 100)`, [fresh]);
     await q(
-      `insert into demand_signals (artwork_id, signal_type, weight, value, recorded_at) values ($1, 'scan', 3, 1, now() - interval '28 days')`,
+      `insert into demand_signals (artwork_id, signal_type, weight, value, recorded_at) values ($1, 'scan', 3, 100, now() - interval '28 days')`,
       [stale]
     );
     await runDemandAggregation();
