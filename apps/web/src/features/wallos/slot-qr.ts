@@ -15,6 +15,7 @@ import {
   walls,
   wallosSlots,
 } from "@/lib/db/schema";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { getTokenForSubject } from "@/features/physical-wall/data/tokens";
 import { mintQrToken, verifyQrToken } from "@/features/physical-wall/qr";
 import { getSql } from "@/lib/db";
@@ -95,8 +96,11 @@ export async function getSlotPublicView(slotId: string): Promise<SlotPublicView 
         })
         .from(exhibitionArtworks)
         .innerJoin(artworks, eq(artworks.id, exhibitionArtworks.artworkId))
-        .leftJoin(artistProfiles, eq(artistProfiles.userId, artworks.userId))
-        .where(and(eq(exhibitionArtworks.exhibitionId, show.id), eq(artworks.isPublic, true)))
+        // §A13: an artist is named only once their own profile is published, the
+        // same narrowed join the exhibition page and the virtual wall use. A work
+        // under a live staff block is not listed (or put on the share card).
+        .leftJoin(artistProfiles, and(eq(artistProfiles.userId, artworks.userId), eq(artistProfiles.published, true)))
+        .where(and(eq(exhibitionArtworks.exhibitionId, show.id), eq(artworks.isPublic, true), notBlocked))
     : [];
 
   return {

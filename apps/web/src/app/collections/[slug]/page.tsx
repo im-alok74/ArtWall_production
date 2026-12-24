@@ -17,12 +17,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const title = collection.title;
   const description = collection.thesis ?? collection.description ?? `${collection.title} — an ArtWall collection.`;
   const canonical = `/collections/${collection.slug}`;
-  const image = collection.artworks.find((a) => a.imageUrl)?.imageUrl;
   return {
     title,
     description,
     alternates: { canonical },
-    openGraph: { title, description, url: canonical, siteName: siteConfig.name, images: image ? [{ url: image }] : undefined },
+    // The image comes from opengraph-image.tsx beside this file.
+    openGraph: { title, description, url: canonical, siteName: siteConfig.name },
   };
 }
 
