@@ -14,6 +14,10 @@ export type SignatureResult =
       apiKey: string;
       cloudName: string;
       folder: string;
+      moderation?: string;
+      allowedFormats?: string;
+      type?: string;
+      phash?: string;
     }
   | { ok: false; message: string };
 
@@ -53,7 +57,12 @@ export async function getUploadSignature(
   }
 
   try {
-    const signed = createUploadSignature(`artwall/${parsed.data}`, { allowedFormats: IMAGE_UPLOAD_FORMATS });
+    // Bible §112 L1: artwork images get a perceptual hash, so a copy of
+    // another artist's published work can be caught at listing.
+    const signed = createUploadSignature(`artwall/${parsed.data}`, {
+      allowedFormats: IMAGE_UPLOAD_FORMATS,
+      phash: parsed.data === "artwork",
+    });
     return { ok: true, ...signed };
   } catch (error) {
     console.error("[upload] Could not create signature", error);

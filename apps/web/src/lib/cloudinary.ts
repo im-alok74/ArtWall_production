@@ -58,6 +58,12 @@ export interface UploadSignature {
    * other asset in this project uses, so existing callers see no change.
    */
   type?: string;
+  /**
+   * Present (as "true") only when the signer asked Cloudinary to compute the
+   * image's perceptual hash (Bible §112 L1); must be sent with the upload as
+   * `phash`.
+   */
+  phash?: string;
 }
 
 interface CloudinaryCredentials {
@@ -140,7 +146,7 @@ function sign(params: Record<string, string>, apiSecret: string): string {
 
 export function createUploadSignature(
   folder: string,
-  options: { allowedFormats?: readonly string[]; type?: string } = {}
+  options: { allowedFormats?: readonly string[]; type?: string; phash?: boolean } = {}
 ): UploadSignature {
   const { cloudName, apiKey, apiSecret } = readCredentials();
   const timestamp = Math.floor(Date.now() / 1000);
@@ -154,6 +160,7 @@ export function createUploadSignature(
   if (moderation) params.moderation = moderation;
   if (allowedFormats) params.allowed_formats = allowedFormats;
   if (options.type) params.type = options.type;
+  if (options.phash) params.phash = "true";
 
   return {
     signature: sign(params, apiSecret),
@@ -164,6 +171,7 @@ export function createUploadSignature(
     moderation,
     allowedFormats,
     type: options.type,
+    phash: options.phash ? "true" : undefined,
   };
 }
 
@@ -202,6 +210,57 @@ export function isUrlOfAsset(url: string, publicId: string): boolean {
     return publicId.length > 0 && path.endsWith(`/${publicId}`);
   } catch {
     return false;
+  }
+}
+
+/**
+ * The public id an artwork delivery URL serves, read from the URL itself
+ * rather than from a separate id the browser sends (which could name a
+ * different asset). Expects a URL that already passed `isOwnAsset(url,
+ * folder)`; the id starts at the folder, so a version segment or a
+ * transformation in front of it is skipped.
+ */
+export function publicIdFromUrl(url: string, folder: string): string | null {
+  try {
+    const path = decodeURIComponent(new URL(url).pathname);
+    const at = path.indexOf(`/${folder}/`);
+    if (at === -1) return null;
+    const id = path.slice(at + 1).replace(/\.[a-z0-9]+$/i, "");
+    return id.length > folder.length + 1 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The image's perceptual hash (Bible §112 L1), asked of Cloudinary's Admin API
+ * server-side. The upload response carries it too, but that passes through
+ * the browser, where it can be edited; this is the same reasoning as
+ * fetchModerationVerdict below.
+ *
+ * Returns the raw value Cloudinary gives, or null when it cannot be read
+ * (not configured, unreachable, no hash). Never throws: a missing hash means
+ * the duplicate check has nothing to compare, not that the upload failed.
+ */
+export async function fetchImagePhash(publicId: string): Promise<string | null> {
+  let credentials: CloudinaryCredentials;
+  try {
+    credentials = readCredentials();
+  } catch {
+    return null;
+  }
+  const { cloudName, apiKey, apiSecret } = credentials;
+  const auth = Buffer.from(`${apiKey}:${apiSecret}`).toString("base64");
+  try {
+    const response = await fetch(
+      `https://api.cloudinary.com/v1_1/${cloudName}/resources/image/upload/${encodeURIComponent(publicId)}?phash=true`,
+      { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(8_000), cache: "no-store" }
+    );
+    if (!response.ok) return null;
+    const data = (await response.json()) as { phash?: unknown };
+    return typeof data.phash === "string" ? data.phash : null;
+  } catch {
+    return null;
   }
 }
 

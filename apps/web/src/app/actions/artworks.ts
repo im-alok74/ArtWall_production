@@ -18,6 +18,12 @@ import { logPolicyDecision } from "@/features/policy/log";
 import { DECLARATION_VERSION } from "@/features/artworks/declaration";
 import { assertArtworkTransition, type LifecycleStatus } from "@/features/artworks/state-machine";
 import { formFail, formInvalid, type FormResult } from "@/lib/form-result";
+import {
+  DUPLICATE_HELD_MESSAGE,
+  findNearDuplicate,
+  holdForDuplicateReview,
+  phashForArtworkImage,
+} from "@/features/artworks/duplicate-check";
 
 /**
  * BE-3.03: gate every path that sets an artwork public. `canPublishArtwork`
@@ -178,8 +184,30 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
     assertArtworkTransition("lifecycle", "draft", "published");
     lifecycleStatus = "published";
   }
+  // Bible §112 L1, blocking at listing: hash the image (read from Cloudinary,
+  // not from the browser) and refuse to publish a near-copy of another
+  // artist's public work. It is kept as a private draft and queued for review.
+  const imagePhash = await phashForArtworkImage(data.imageUrl);
+  const copyOf = data.isPublic && imagePhash ? await findNearDuplicate(imagePhash, userId, null) : null;
+  if (copyOf) {
+    // A retried submit of the same upload reuses its draft rather than making another.
+    const [existing] = await db
+      .select({ id: artworks.id })
+      .from(artworks)
+      .where(and(eq(artworks.userId, userId), eq(artworks.imageUrl, data.imageUrl!), eq(artworks.isPublic, false)))
+      .limit(1);
+    const heldId = existing?.id ?? artworkId;
+    if (!existing) {
+      await db
+        .insert(artworks)
+        .values({ id: artworkId, userId, ...data, isPublic: false, pricePaise: price, lifecycleStatus: "draft", imagePhash });
+    }
+    await holdForDuplicateReview(heldId, copyOf);
+    revalidatePath("/studio/artworks");
+    return formFail(DUPLICATE_HELD_MESSAGE, "imageUrl");
+  }
   await db.transaction(async (tx) => {
-    await tx.insert(artworks).values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus });
+    await tx.insert(artworks).values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus, imagePhash });
     if (data.isPublic) {
       await recordDeclaration(tx, artworkId, userId);
       await recordGenesis(tx, artworkId, userId);
@@ -239,10 +267,24 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   const publishing = data.isPublic && !current.isPublic;
   if (publishing && !declarationAccepted) return formFail(DECLARATION_REQUIRED, "declarationAccepted");
 
+  // Bible §112 L1: a new image gets a fresh hash; an older work with none is
+  // hashed when it goes public. A public work (newly, or with a new image)
+  // that copies another artist's public work is refused and queued for review.
+  const imageChanged = Boolean(data.imageUrl) && data.imageUrl !== current.imageUrl;
+  const imagePhash =
+    imageChanged || (data.isPublic && !current.imagePhash) ? await phashForArtworkImage(imageUrl) : current.imagePhash;
+  if (data.isPublic && (publishing || imageChanged) && imagePhash) {
+    const copyOf = await findNearDuplicate(imagePhash, userId, id);
+    if (copyOf) {
+      await holdForDuplicateReview(id, copyOf);
+      return formFail(DUPLICATE_HELD_MESSAGE, "imageUrl");
+    }
+  }
+
   await db.transaction(async (tx) => {
     await tx
       .update(artworks)
-      .set({ ...data, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
+      .set({ ...data, imageUrl, imagePublicId, imagePhash, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
       .where(mine);
     if (publishing) {
       await recordDeclaration(tx, id, userId);
@@ -263,6 +305,7 @@ export async function setArtworkPublic(id: string, isPublic: boolean, declaratio
       imageUrl: artworks.imageUrl,
       lifecycleStatus: artworks.lifecycleStatus,
       isPublic: artworks.isPublic,
+      imagePhash: artworks.imagePhash,
     })
     .from(artworks)
     .where(and(eq(artworks.id, id), eq(artworks.userId, userId)));
@@ -288,6 +331,18 @@ export async function setArtworkPublic(id: string, isPublic: boolean, declaratio
   }
   const publishing = isPublic && !current.isPublic;
   if (publishing && !declarationAccepted) throw new Error(DECLARATION_REQUIRED);
+  // Bible §112 L1, blocking at listing (see createArtwork).
+  if (publishing) {
+    const imagePhash = current.imagePhash ?? (await phashForArtworkImage(current.imageUrl));
+    if (imagePhash && !current.imagePhash) {
+      await db.update(artworks).set({ imagePhash }).where(and(eq(artworks.id, id), eq(artworks.userId, userId)));
+    }
+    const copyOf = imagePhash ? await findNearDuplicate(imagePhash, userId, id) : null;
+    if (copyOf) {
+      await holdForDuplicateReview(id, copyOf);
+      throw new Error(DUPLICATE_HELD_MESSAGE);
+    }
+  }
   const row = await db.transaction(async (tx) => {
     const [updated] = await tx
       .update(artworks)
