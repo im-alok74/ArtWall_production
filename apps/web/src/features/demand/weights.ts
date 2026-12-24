@@ -73,3 +73,57 @@ export function withDefaults(stored: unknown): SignalWeights {
   }
   return out;
 }
+
+/**
+ * How far each kind of signal can be trusted to be a real, interested person
+ * (Bible §43's `confidence`, §45). Defaults, seeded by migration 0129 into the
+ * same versioned row as the weights:
+ *   - an NFC tap is verified by the chip's own cryptography: 1.0
+ *   - a QR scan carries a server-signed token, but a photo of it scans too: 0.8
+ *   - an anonymous page view is the easiest thing to fake: 0.3
+ *   - signed-in actions sit in between, an offer (money on the table) at 1.0.
+ */
+export const DEFAULT_SIGNAL_CONFIDENCE: SignalWeights = {
+  view: 0.3,
+  scan: 0.8,
+  nfc_tap: 1,
+  wishlist: 0.7,
+  share: 0.5,
+  inquiry: 0.9,
+  buy_click: 0.7,
+  offer: 1,
+};
+
+/** A signal counts half as much after this many days (Bible §43 recency decay). */
+export const DEFAULT_HALF_LIFE_DAYS = 14;
+export const MIN_HALF_LIFE_DAYS = 1;
+export const MAX_HALF_LIFE_DAYS = 365;
+
+const confidence = z
+  .number({ error: "Each confidence must be a number." })
+  .min(0, "A confidence cannot be below 0.")
+  .max(1, "A confidence cannot be above 1.");
+
+/** Every signal type, each a factor from 0 to 1. */
+export const signalConfidenceSchema = z.strictObject(
+  Object.fromEntries(SIGNAL_TYPES.map((type) => [type, confidence])) as Record<SignalType, typeof confidence>,
+  { error: "Give a confidence for every signal type, and nothing else." }
+);
+
+export const halfLifeDaysSchema = z
+  .number({ error: "The half-life must be a number of days." })
+  .int("The half-life is a whole number of days.")
+  .min(MIN_HALF_LIFE_DAYS, `The half-life is at least ${MIN_HALF_LIFE_DAYS} day.`)
+  .max(MAX_HALF_LIFE_DAYS, `The half-life is at most ${MAX_HALF_LIFE_DAYS} days.`);
+
+/** A stored `confidences` jsonb as a full table; a missing or invalid entry falls back to its default. */
+export function confidencesWithDefaults(stored: unknown): SignalWeights {
+  const out = { ...DEFAULT_SIGNAL_CONFIDENCE };
+  if (stored && typeof stored === "object") {
+    for (const type of SIGNAL_TYPES) {
+      const value = (stored as Record<string, unknown>)[type];
+      if (typeof value === "number" && value >= 0 && value <= 1) out[type] = value;
+    }
+  }
+  return out;
+}
