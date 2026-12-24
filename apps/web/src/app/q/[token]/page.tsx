@@ -8,6 +8,7 @@ import { resolveToken } from "@/features/physical-wall/data/tokens";
 import { recordScan } from "@/features/physical-wall/actions/visitor";
 import { recordDemandSignal } from "@/features/demand/signals";
 import { getSlotPublicView } from "@/features/wallos/slot-qr";
+import { qrDestination } from "@/features/physical-wall/qr-destination";
 
 export const metadata: Metadata = {
   // A scan target, not a page anyone should find in search results.
@@ -44,6 +45,8 @@ export default async function QrResolverPage({
   }
 
   const { subjectType, subjectId } = resolved.subject;
+  const destination = qrDestination(subjectType, subjectId, token);
+  if (!destination) return <UnreadableCode reason="unknown" />;
 
   if (subjectType === "artwork") {
     // Tie the scan to the visitor's session if they registered at the door, so
@@ -51,7 +54,6 @@ export default async function QrResolverPage({
     // an opaque visit id and nothing else.
     const visitId = (await cookies()).get("pw_visit")?.value ?? null;
     await recordScan(subjectId, visitId);
-    redirect(`/physical-wall/a/${subjectId}`);
   }
 
   if (subjectType === "slot") {
@@ -61,17 +63,9 @@ export default async function QrResolverPage({
     const view = await getSlotPublicView(subjectId);
     if (!view) return <UnreadableCode reason="unknown" />;
     await Promise.all(view.artworks.map((a) => recordDemandSignal(a.id, "scan")));
-    redirect(`/wall/${subjectId}`);
   }
 
-  if (subjectType === "visitor" || subjectType === "artist" || subjectType === "booking") {
-    // A coupon. Only staff can act on it, and the counter screen enforces that
-    // — sending everyone there means a customer who scans their own code sees
-    // a sign-in prompt rather than a dead end.
-    redirect(`/physical-wall/ops/perk/${token}`);
-  }
-
-  return <UnreadableCode reason="unknown" />;
+  redirect(destination);
 }
 
 /**
