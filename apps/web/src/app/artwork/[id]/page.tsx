@@ -259,9 +259,11 @@ export default async function ArtworkDetailPage({
               initial={social}
               signedIn={viewerId !== null}
             />
-            <div className="mt-3">
-              <ReportButton artworkId={artwork.id} />
-            </div>
+            {viewerId !== artwork.ownerId && (
+              <div className="mt-3">
+                <ReportButton subjectType="artwork" subjectId={artwork.id} />
+              </div>
+            )}
           </div>
 
           {/* §17: offers only exist where there is an asking price to discount. */}

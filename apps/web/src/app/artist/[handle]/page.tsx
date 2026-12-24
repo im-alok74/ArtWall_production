@@ -12,6 +12,7 @@ import { getFollowState } from "@/features/social/actions";
 import { getArtistVerification } from "@/features/social/endorsements";
 import { FollowButton } from "@/features/social/follow-button";
 import { VerificationPanel } from "@/features/social/verification-panel";
+import { ReportButton } from "@/features/reports/report-button";
 import { getPublicArtistProfile } from "@/lib/artist-profiles";
 import { cachedCatalog } from "@/lib/catalog-cache";
 import { getSessionUser } from "@/lib/session";
@@ -170,6 +171,13 @@ export default async function ArtistProfilePage({
                 returnTo={`/artist/${profile.handle}`}
               />
             </div>
+
+            {/* §A9 flag and report. Never on your own profile (the action refuses it too). */}
+            {viewer?.id !== profile.userId && (
+              <div className="mt-6">
+                <ReportButton subjectType="profile" subjectId={profile.handle} />
+              </div>
+            )}
           </div>
           {/* On a phone the portrait sits above the name at a small size; it
               used to fall below the verification panels as a full-width
