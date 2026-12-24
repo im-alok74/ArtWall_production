@@ -37,6 +37,11 @@ export interface DemandAggregateRow {
  * (DB-3.14), the table demand reads should be served from instead of
  * computing live.
  *
+ * Weights come from the open `demand_weight_versions` row (Bible §43,
+ * migration 0125), not from the weight snapshotted on each signal, so a newly
+ * published version re-weights every signal on the next run. The snapshot is
+ * the fallback for a signal type the open version does not list.
+ *
  * threshold_crossed_at is preserved once set (coalesce against the existing
  * row) — a stale aggregate must never un-cross a threshold just because this
  * job re-ran before a real per-artist threshold config exists; it also never
@@ -47,12 +52,13 @@ export async function runDemandAggregation(): Promise<{ processed: number }> {
   const rows = (await getSql()`
     insert into demand_aggregates (artwork_id, score, threshold_crossed_at, computed_at)
     select
-      artwork_id,
-      sum(weight * value) as score,
+      s.artwork_id,
+      sum(coalesce((w.weights ->> s.signal_type)::integer, s.weight) * s.value) as score,
       null::timestamptz as threshold_crossed_at,
       now()
-    from demand_signals
-    group by artwork_id
+    from demand_signals s
+    left join demand_weight_versions w on w.effective_to is null
+    group by s.artwork_id
     on conflict (artwork_id) do update set
       score = excluded.score,
       threshold_crossed_at = coalesce(demand_aggregates.threshold_crossed_at, excluded.threshold_crossed_at),
