@@ -11,6 +11,7 @@ import {
   IdCard,
   ImageIcon,
   IndianRupee,
+  KeyRound,
   LayoutGrid,
   Lock,
   MessageSquareWarning,
@@ -90,6 +91,8 @@ const ITEMS: {
     roles: ["curator_admin"],
   },
   { href: "/physical-wall/admin/audit", label: "Audit log", icon: ScrollText },
+  // Bible §106: every admin's own two-factor set-up.
+  { href: "/physical-wall/admin/security", label: "Two-factor", icon: KeyRound },
   {
     href: "/physical-wall/admin/roles",
     label: "Admin roles",

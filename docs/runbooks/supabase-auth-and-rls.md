@@ -241,6 +241,65 @@ SMTP error.
 
 ---
 
+# Part 2b — Two-factor sign-in for admins (Bible §106)
+
+Bible §106 makes 2FA mandatory for admins. The app uses Supabase Auth MFA with an
+authenticator app (TOTP). A session that has passed the code step carries `aal2` in its
+JWT, and the app reads that from the verified claims (`getSessionUser`, via
+`getClaims()`), never from the cookie's contents.
+
+The check is **off by default** so nobody is locked out before they have set it up. While
+it is off, nothing changes for anyone.
+
+### Steps
+
+1. In the Supabase dashboard: **Authentication → Sign In / Providers → Multi-Factor
+   Authentication** (on some dashboard versions **Authentication → MFA**). Make sure
+   **TOTP (App Authenticator)** is enabled. It is on by default for new projects.
+2. Ask every admin to open **Two-factor** in the admin rail
+   (`/physical-wall/admin/security`), scan the QR code with an authenticator app (Google
+   Authenticator, Microsoft Authenticator, 1Password, ...) and enter the 6-digit code.
+   The page says "Two-factor sign-in is set up" when it worked.
+3. Check nobody is missing. This lists admins with no verified TOTP factor (run it in the
+   SQL editor; it only reads):
+
+   ```sql
+   select u.email
+   from public."user" u
+   where u.role = 'admin'
+     and not exists (
+       select 1 from auth.mfa_factors f
+       where f.user_id::text = u.id and f.factor_type = 'totp' and f.status = 'verified'
+     );
+   ```
+
+4. In Vercel, set `ADMIN_MFA_REQUIRED=true` for Production and redeploy.
+
+### What it does once on
+
+- Every admin page (anything that calls `requireRolePage("admin")`, which includes
+  `requireAnyAdminRolePage` and the admin layout) sends an admin whose session is not
+  `aal2` to `/physical-wall/admin-mfa`, where they enter a code (or set up an app, if they
+  have none yet) and are sent straight back.
+- Every admin server action (`requireRole("admin")`, and so `requireAdminRole`) refuses
+  with "Admin actions need two-factor sign-in" until the session is `aal2`, so an action
+  cannot be called directly to skip the page.
+- Non-admin pages and actions are untouched.
+
+### If an admin loses their phone
+
+They cannot get past the code step. Another admin with Supabase dashboard access removes
+the lost factor: **Authentication → Users → (the user) → Multi-Factor Authentication →
+delete the factor**. The admin then sets up a new app at the code step. As a last resort,
+set `ADMIN_MFA_REQUIRED=false` and redeploy.
+
+### Turning it off
+
+Set `ADMIN_MFA_REQUIRED=false` (or remove it) and redeploy. Enrolled factors stay; they
+are just not demanded.
+
+---
+
 # Part 3 — Row Level Security for the remaining tables
 
 ## What this part is
