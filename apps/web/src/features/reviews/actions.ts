@@ -5,7 +5,7 @@ import { and, desc, eq, sql, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/lib/db/index";
-import { artworkReviews, artworks, artistProfiles, user } from "@/lib/db/schema";
+import { artworkReviews, artworks } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import {
@@ -216,15 +216,19 @@ export interface ReviewSummary {
   reviews: ReviewView[];
 }
 
+/** What a public review shows in place of the buyer's name (§A13). */
+const PUBLIC_REVIEWER_LABEL = "Verified buyer";
+
 const NO_REVIEWS: ReviewSummary = { count: 0, average: null, reviews: [] };
 
 /**
  * Public reviews for an artwork, newest first, with the average.
  *
  * Every row here is by definition a verified purchase — the table cannot hold
- * anything else — so the reviewer's name is shown. That is the point of a
- * verified review; it is not the same as the offer path, where the Bible
- * explicitly forbids naming the buyer.
+ * anything else. The reviewer is still a buyer, and Bible §A13 says a buyer's
+ * name is never shown publicly (rule 40), so the public label is "Verified
+ * buyer" and the reviewer's name and handle are not even selected: there is
+ * no version of this function that can leak them.
  */
 export async function getArtworkReviews(artworkId: string): Promise<ReviewSummary> {
   return readSafely("getArtworkReviews", NO_REVIEWS, async () => {
@@ -236,14 +240,10 @@ export async function getArtworkReviews(artworkId: string): Promise<ReviewSummar
         rating: artworkReviews.rating,
         body: artworkReviews.body,
         createdAt: artworkReviews.createdAt,
-        reviewerName: user.name,
-        reviewerHandle: artistProfiles.handle,
         responseBody: artworkReviews.responseBody,
         responseAt: artworkReviews.responseAt,
       })
       .from(artworkReviews)
-      .leftJoin(user, eq(user.id, artworkReviews.reviewerId))
-      .leftJoin(artistProfiles, eq(artistProfiles.userId, artworkReviews.reviewerId))
       .where(eq(artworkReviews.artworkId, parsed))
       .orderBy(desc(artworkReviews.createdAt))
       .limit(100);
@@ -260,7 +260,8 @@ export async function getArtworkReviews(artworkId: string): Promise<ReviewSummar
       average: Math.round(stats.average * 10) / 10,
       reviews: rows.map((row) => ({
         ...row,
-        reviewerName: row.reviewerName ?? "A verified buyer",
+        reviewerName: PUBLIC_REVIEWER_LABEL,
+        reviewerHandle: null,
       })),
     };
   });

@@ -284,6 +284,21 @@ describe("the public demand signal (Bible §44, rule 40)", () => {
     expect(await listMyOfferThreads()).toHaveLength(0);
   });
 
+  it("hides the range until three buyers have offered, so no exact offer shows (§A13)", async () => {
+    const { artworkId } = await scene();
+    for (const amount of [55_000, 80_000]) {
+      const buyer = await makeUser();
+      actAs(buyer);
+      expect((await makeOffer({ artworkId, amountPaise: amount, validityDays: 7 })).ok).toBe(true);
+    }
+
+    actAs(null);
+    const demand = await getDemandSignal(artworkId);
+    expect(demand.offerCount).toBe(2);
+    expect(demand.lowPaise).toBeNull();
+    expect(demand.highPaise).toBeNull();
+  });
+
   it("is empty for a work nobody has offered on", async () => {
     const { artworkId } = await scene();
     actAs(null);
