@@ -437,3 +437,26 @@ an interpretation for whoever picks them up next, not a report of work done:
   BE-3.14 nor BE-3.18 has any code written yet in this session; both are
   scoped here so whichever agent picks them up next does not have to
   re-derive the interpretation from scratch.
+
+## The full Bible §154 gate set (added 24 Dec 2026)
+
+The Bible lists nine gates. All nine now exist in `features/policy/engine.ts`,
+each a pure `(facts) => Decision`, and `__tests__/eligibility-matrix.test.ts`
+checks the §2 Master Eligibility Matrix row by row.
+
+| Gate | Bible | Refuses when |
+|---|---|---|
+| `canPublishArtwork` | §155 | no title or image |
+| `canPrimarySell` | §2, rules 5, 25, 26 | blocked, unpublished, artist not identity verified, not `available`, no price. No COA, blockchain or exhibition needed. |
+| `canBind` | rules 2, 12, 13, 15 | blocked, actor not the owner. An existing binding is not a refusal: a replacement is a new event (rule 15). |
+| `canExhibit` | §2 hard rule | blocked, identity, binding below B2, provenance below P3 |
+| `canSecondarySell` | §2, §6, rules 7, 10, 27 | blocked, unpublished, identity, provenance not approved. **Changed:** it used to require a COA instead of provenance; the matrix allows "Any" COA once provenance is approved and refuses a holographic COA without blockchain. |
+| `canReceiveRoyalty` | rule 28, §6 | blocked, identity, provenance not approved |
+| `canTransferOwnership` | rule 30 | blocked, actor not the owner, an open order holds the work |
+| `canCreateOffer` | §17 | blocked, unpublished, not `available`, offeror owns the work. Amount rules stay in `features/offers/rules.ts`. |
+| `canActivateExhibition` | §29, §86, rule 24 | everything `canExhibit` refuses, plus slot not eligible, no verified tag scan at the wall, no on-chain check, artwork or slot mismatch, no installation evidence |
+
+Still to do: call `canPrimarySell` from `classifyCartRow`, `canCreateOffer` from
+`makeOffer`, `canBind` from the tag bind action and `canActivateExhibition`
+from `verifyAndGoLive`; and bring the `artwork_transaction_eligibility` view in
+line with the new `canSecondarySell` (it still reads "COA issued").
