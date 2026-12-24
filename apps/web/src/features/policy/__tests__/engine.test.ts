@@ -112,7 +112,7 @@ describe("canExhibit (section 14 hard gate)", () => {
 });
 
 describe("canSecondarySell", () => {
-  it("allows a published, verified, COA'd work", () => {
+  it("allows a published, verified, blockchain-approved work", () => {
     expect(canSecondarySell({ trust: FULL_TRUST, isPublished: true, artworkBlocked: false }).allow).toBe(true);
   });
   it("denies an unpublished work", () => {
@@ -125,10 +125,15 @@ describe("canSecondarySell", () => {
       canSecondarySell({ trust: { ...FULL_TRUST, identityVerified: false }, isPublished: true, artworkBlocked: false }).reasons
     ).toContain("IDENTITY_NOT_VERIFIED");
   });
-  it("denies without a COA", () => {
+  it("does not need a COA once provenance is approved (§2: Any COA)", () => {
     expect(
-      canSecondarySell({ trust: { ...FULL_TRUST, coaIssued: false }, isPublished: true, artworkBlocked: false }).reasons
-    ).toContain("COA_NOT_ISSUED");
+      canSecondarySell({ trust: { ...FULL_TRUST, coaIssued: false }, isPublished: true, artworkBlocked: false }).allow
+    ).toBe(true);
+  });
+  it("denies a holographic COA with no blockchain record (rule 7)", () => {
+    expect(
+      canSecondarySell({ trust: { ...FULL_TRUST, blockchainAnchored: false }, isPublished: true, artworkBlocked: false }).reasons
+    ).toEqual(["BLOCKCHAIN_NOT_ANCHORED"]);
   });
 });
 
@@ -186,7 +191,9 @@ function expectReasons(allow: boolean, present: string[], absent: string[]) {
   };
 }
 
-describe("Master Eligibility Matrix: canSecondarySell (isPublished x identityVerified x coaIssued)", () => {
+// Bible §2: resale is gated on blockchain provenance, not on the COA (rule 7:
+// a holographic COA is not blockchain provenance; "Any" COA once approved).
+describe("Master Eligibility Matrix: canSecondarySell (isPublished x identityVerified x blockchainAnchored)", () => {
   const CASES: Array<[boolean, boolean, boolean]> = [
     [true, true, true],
     [true, true, false],
@@ -198,24 +205,26 @@ describe("Master Eligibility Matrix: canSecondarySell (isPublished x identityVer
     [false, false, false],
   ];
   it.each(CASES)(
-    "isPublished=%s identityVerified=%s coaIssued=%s",
-    (isPublished, identityVerified, coaIssued) => {
+    "isPublished=%s identityVerified=%s blockchainAnchored=%s",
+    (isPublished, identityVerified, blockchainAnchored) => {
       const d = canSecondarySell({
-        trust: { ...FULL_TRUST, identityVerified, coaIssued },
+        // coaIssued is off throughout: it must not change the answer.
+        trust: { ...FULL_TRUST, coaIssued: false, identityVerified, blockchainAnchored },
         isPublished,
         artworkBlocked: false,
       });
       const check = expectReasons(
-        isPublished && identityVerified && coaIssued,
+        isPublished && identityVerified && blockchainAnchored,
         [
           ...(!isPublished ? ["ARTWORK_NOT_PUBLISHED"] : []),
           ...(!identityVerified ? ["IDENTITY_NOT_VERIFIED"] : []),
-          ...(!coaIssued ? ["COA_NOT_ISSUED"] : []),
+          ...(!blockchainAnchored ? ["BLOCKCHAIN_NOT_ANCHORED"] : []),
         ],
         [
           ...(isPublished ? ["ARTWORK_NOT_PUBLISHED"] : []),
           ...(identityVerified ? ["IDENTITY_NOT_VERIFIED"] : []),
-          ...(coaIssued ? ["COA_NOT_ISSUED"] : []),
+          ...(blockchainAnchored ? ["BLOCKCHAIN_NOT_ANCHORED"] : []),
+          "COA_NOT_ISSUED",
         ]
       );
       check(d.reasons);
