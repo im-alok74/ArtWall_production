@@ -140,6 +140,8 @@ export const artworks = pgTable("artworks", {
   custodyStatus: text("custody_status").notNull().default("with_artist"),
   imageUrl: text("imageUrl"),
   imagePublicId: text("imagePublicId"),
+  /** 64-bit perceptual hash from Cloudinary, 16 hex digits (Bible §112 L1, 0128). */
+  imagePhash: text("image_phash"),
   isPublic: boolean("isPublic").notNull().default(true),
   /**
    * Where this work is in the *physical* wall lifecycle, if it is on it at all.
