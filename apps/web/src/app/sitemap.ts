@@ -8,7 +8,9 @@ import {
   visibleChildren,
 } from "@/config/nav";
 import { features, siteConfig } from "@/config/site";
+import { cityPath } from "@/lib/city-slug";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { getArtistCities } from "@/lib/artist-profiles";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, exhibitions } from "@/lib/db/schema";
 
@@ -118,6 +120,15 @@ export default async function sitemap(props?: {
     entries.push(...sets.map((r) => entry(`/collections/${r.slug}`, r.updatedAt)));
   } catch (error) {
     console.error("[sitemap] could not load exhibitions and collections", error);
+    throw error;
+  }
+
+  // Bible §8 /artists/:city, one entry per city with a published artist.
+  try {
+    const cities = await getArtistCities(Math.max(PER_SITEMAP - entries.length, 0));
+    entries.push(...cities.map((c) => entry(cityPath(c.slug), c.updatedAt)));
+  } catch (error) {
+    console.error("[sitemap] could not load artist cities", error);
     throw error;
   }
 

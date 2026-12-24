@@ -1,10 +1,11 @@
 import "server-only";
 
-import { and, desc, eq, getTableColumns } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNotNull, max, sql } from "drizzle-orm";
 
 import { notBlocked } from "@/features/marketplace/not-blocked";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, user } from "@/lib/db/schema";
+import { canonicalCitySlug, cityName, citySlugVariants } from "@/lib/city-slug";
 
 // The public shape of a profile: everything except the linked wallet address.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -127,4 +128,48 @@ export async function getPublishedArtistProfiles() {
     .where(eq(artistProfiles.published, true))
     .orderBy(desc(artistProfiles.publishedAt))
     .limit(36);
+}
+
+/**
+ * The city slug of `artist_profiles.location`, in SQL. Same rule as
+ * citySlugOf in lib/city-slug.ts: text before the first comma, lowercased,
+ * runs of anything but a-z and 0-9 turned into one hyphen, hyphens trimmed.
+ */
+const citySlugSql = sql<string>`btrim(regexp_replace(lower(btrim(split_part(coalesce(${artistProfiles.location}, ''), ',', 1))), '[^a-z0-9]+', '-', 'g'), '-')`;
+
+/**
+ * Published artists in one city, for /artists/[city]. Null when the segment
+ * names no city or no published artist lives there, so the page 404s instead
+ * of serving an empty, indexable list.
+ */
+export async function getPublishedArtistsInCity(rawCity: string) {
+  const slug = canonicalCitySlug(rawCity);
+  if (!slug) return null;
+  const artists = await db
+    .select(publicProfileColumns)
+    .from(artistProfiles)
+    .where(and(eq(artistProfiles.published, true), inArray(citySlugSql, citySlugVariants(slug))))
+    .orderBy(desc(artistProfiles.publishedAt), artistProfiles.handle)
+    .limit(96);
+  if (artists.length === 0) return null;
+  return { slug, name: cityName(slug), artists };
+}
+
+/** One entry per city with a published artist, for the sitemap. Aliases fold into their current name. */
+export async function getArtistCities(limit: number) {
+  const rows = await db
+    .select({ slug: citySlugSql, updatedAt: max(artistProfiles.updatedAt) })
+    .from(artistProfiles)
+    .where(and(eq(artistProfiles.published, true), isNotNull(artistProfiles.location)))
+    .groupBy(citySlugSql)
+    .limit(limit);
+  const cities = new Map<string, Date>();
+  for (const row of rows) {
+    const slug = row.slug ? canonicalCitySlug(row.slug) : null;
+    if (!slug) continue;
+    const at = row.updatedAt ?? new Date(0);
+    const seen = cities.get(slug);
+    if (!seen || seen < at) cities.set(slug, at);
+  }
+  return [...cities].map(([slug, updatedAt]) => ({ slug, updatedAt }));
 }
