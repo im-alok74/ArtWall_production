@@ -1,7 +1,8 @@
 "use server";
 
-import { canExhibit } from "@/features/policy/engine";
+import { canActivateExhibition, type ActivationFacts } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
+import { REASON_COPY } from "@/features/policy/reason-codes";
 import { isArtworkBlocked, loadTrustDimensions } from "@/features/policy/trust";
 import { enqueueGoLiveChainWrites } from "@/features/blockchain/wall-chain-enqueue";
 import { z } from "zod";
@@ -381,8 +382,8 @@ export async function verifyAndGoLive(
         );
       }
 
-      const checkin = await client.query<{ id: string; checklist: unknown }>(
-        `select id, checklist from pw_checkins
+      const checkin = await client.query<{ id: string; checklist: unknown; created_at: Date }>(
+        `select id, checklist, created_at from pw_checkins
          where booking_id = $1 and slot_id = $2 for update`,
         [bookingId, slotId]
       );
@@ -410,33 +411,60 @@ export async function verifyAndGoLive(
 
       assertTransition(slot.state, "installed", { isAdmin: false });
 
-      // §119, rules 17/18/19/41: a catalogued artwork goes on a public wall only
-      // if it clears the exhibition hard gate (artist identity, binding >= B2,
-      // provenance >= P3, no staff block), the same gate publishExhibition uses.
-      // Checked before anything changes, so a refusal changes nothing and queues
+      // §29/§86, §119, rules 17/18/19/24/41: a catalogued artwork goes on a
+      // public wall only if it clears the activation gate: everything the
+      // exhibition hard gate checks (artist identity, binding >= B2, provenance
+      // >= P3, no staff block) plus the checks made here at the wall. Checked
+      // before anything changes, so a refusal changes nothing and queues
       // nothing on chain. A walk-in piece with no artwork record has no trust
       // record to check: it stays a plain wall rental with no chain record
       // (Alok, 2026-12-11).
-      const gated = await client.query<{ artwork_id: string | null }>(
-        `select artwork_id from pw_booking_slots where booking_id = $1 and slot_id = $2`,
-        [bookingId, slotId]
+      //
+      // The binding scan is the artwork's own tag, scanned and verified (an
+      // art_tag_scans row is only written after the SUN/QR check passes) since
+      // the work was received here; the booking code staff just scanned names
+      // the booking, not the physical work.
+      const gated = await client.query<{ artwork_id: string | null; tag_scanned: boolean }>(
+        `select bs.artwork_id,
+                exists (
+                  select 1 from art_tags t join art_tag_scans sc on sc.tag_id = t.id
+                  where t.artwork_id = bs.artwork_id and t.binding_status = 'bound' and t.bound_at is not null
+                    and sc.scanned_at >= greatest(t.bound_at, $3::timestamptz)
+                ) as tag_scanned
+         from pw_booking_slots bs where bs.booking_id = $1 and bs.slot_id = $2`,
+        [bookingId, slotId, checkin.rows[0].created_at]
       );
       const gatedArtworkId = gated.rows[0]?.artwork_id ?? null;
       if (gatedArtworkId) {
         const artworkBlocked = await isArtworkBlocked(gatedArtworkId);
         const trust = await loadTrustDimensions(gatedArtworkId);
-        const decision = canExhibit({ trust, artworkBlocked });
+        const facts: ActivationFacts = {
+          exhibit: { trust, artworkBlocked },
+          bindingScanVerified: Boolean(gated.rows[0]?.tag_scanned),
+          // Read now from the provenance ledger (levels.ts), not a live RPC
+          // call: P3 means the commitment is confirmed on chain.
+          chainVerified: trust.provenanceLevel === "P3" || trust.provenanceLevel === "P4",
+          // The artwork is the one the scanned booking names for this slot.
+          artworkMatches: true,
+          // The booking code holds this slot: checked above, or we would have stopped.
+          slotMatches: link.rowCount === 1,
+          // Signed agreement and a complete checklist, both checked above.
+          installationEvidence: (agreement.rowCount ?? 0) > 0 && isChecklistComplete(items, completed),
+          // A slot under maintenance or blocked cannot take a show.
+          slotEligible: slot.state !== "maintenance" && slot.state !== "blocked",
+        };
+        const decision = canActivateExhibition(facts);
         await logPolicyDecision({
-          gate: "canExhibit",
+          gate: "canActivateExhibition",
           subjectType: "artwork",
           subjectId: gatedArtworkId,
           actorId: actor.id,
           decision,
-          inputs: { trust, artworkBlocked, bookingId, slotId },
+          inputs: { ...facts, bookingId, slotId },
         });
         if (!decision.allow) {
           throw new PreconditionError(
-            `This artwork can't go on the wall yet: ${decision.reasons.join(", ")}. It needs a verified artist, a verified tag binding and an anchored certificate.`
+            `This artwork can't go on the wall yet: ${decision.reasons.join(", ")}. ${decision.reasons.map((r) => REASON_COPY[r]).join(" ")}`
           );
         }
       }
