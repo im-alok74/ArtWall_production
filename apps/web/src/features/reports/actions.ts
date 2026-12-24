@@ -26,29 +26,34 @@ const reportSchema = z.object({
   note: z.string().trim().max(1000, "Keep the note under 1000 characters.").optional(),
 });
 
-async function subjectIsPublic(type: "artwork" | "exhibition" | "profile", subjectId: string): Promise<boolean> {
+/**
+ * The owner of a subject that is public right now, or null when it is not
+ * (unknown, private, blocked, draft or unpublished). The owner id never leaves
+ * this module; it is only compared with the reporter's own id.
+ */
+async function publicSubjectOwner(type: "artwork" | "exhibition" | "profile", subjectId: string): Promise<string | null> {
   if (type === "artwork") {
-    const rows = await db
-      .select({ id: artworks.id })
+    const [row] = await db
+      .select({ ownerId: artworks.userId })
       .from(artworks)
       .where(and(eq(artworks.id, subjectId), eq(artworks.isPublic, true), notBlocked))
       .limit(1);
-    return rows.length > 0;
+    return row?.ownerId ?? null;
   }
   if (type === "exhibition") {
-    const rows = await db
-      .select({ id: exhibitions.id })
+    const [row] = await db
+      .select({ ownerId: exhibitions.userId })
       .from(exhibitions)
       .where(and(eq(exhibitions.id, subjectId), eq(exhibitions.status, "published")))
       .limit(1);
-    return rows.length > 0;
+    return row?.ownerId ?? null;
   }
-  const rows = await db
-    .select({ id: artistProfiles.userId })
+  const [row] = await db
+    .select({ ownerId: artistProfiles.userId })
     .from(artistProfiles)
     .where(and(eq(artistProfiles.handle, subjectId), eq(artistProfiles.published, true)))
     .limit(1);
-  return rows.length > 0;
+  return row?.ownerId ?? null;
 }
 
 export async function submitReport(input: z.input<typeof reportSchema>): Promise<Result<{ reportId: string }>> {
@@ -58,9 +63,11 @@ export async function submitReport(input: z.input<typeof reportSchema>): Promise
     if (!actor) throw new PreconditionError("Sign in to report something.");
     await enforcePolicy("report", actor.id);
 
-    if (!(await subjectIsPublic(data.subjectType, data.subjectId))) {
-      throw new PreconditionError("That is not available to report.");
-    }
+    const ownerId = await publicSubjectOwner(data.subjectType, data.subjectId);
+    if (!ownerId) throw new PreconditionError("That is not available to report.");
+    // §A9: a report is about someone else's content. The button is hidden on
+    // your own profile; this refuses it everywhere, whatever the client sends.
+    if (ownerId === actor.id) throw new PreconditionError("You cannot report your own work or profile.");
 
     const reportId = newId("rpt");
     const inserted = await db

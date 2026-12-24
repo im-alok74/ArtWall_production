@@ -8,6 +8,7 @@ import { cachedCatalog } from "@/lib/catalog-cache";
 import { JsonLd } from "@/components/seo/json-ld";
 import { siteConfig } from "@/config/site";
 import { exhibitionJsonLd } from "@/lib/public-json-ld";
+import { ReportButton } from "@/features/reports/report-button";
 
 // Keyed by id: exhibitions have no slug column. Only published ones resolve.
 // Catalogue cache (PERF-2.06); also dedupes generateMetadata + the page.
@@ -119,6 +120,12 @@ export default async function ExhibitionPage({
           }
         />
       )}
+
+      {/* §A9. The owner id stays out of the public payload, so the button shows
+          for everyone; submitReport refuses a report on your own exhibition. */}
+      <div className="border-border mt-12 border-t pt-5">
+        <ReportButton subjectType="exhibition" subjectId={exh.id} />
+      </div>
 
       <JsonLd data={exhibitionJsonLd(id, exh)} />
     </div>
