@@ -16,7 +16,14 @@ import { toPaise } from "@/features/physical-wall/money";
 import { canPublishArtwork } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
 import { DECLARATION_VERSION } from "@/features/artworks/declaration";
-import { assertArtworkTransition, type LifecycleStatus } from "@/features/artworks/state-machine";
+import {
+  ARTIST_AVAILABILITY,
+  assertArtworkTransition,
+  commerceForAvailability,
+  IllegalArtworkTransitionError,
+  type CommerceStatus,
+  type LifecycleStatus,
+} from "@/features/artworks/state-machine";
 import { formFail, formInvalid, type FormResult } from "@/lib/form-result";
 
 /**
@@ -46,6 +53,17 @@ async function assertCanPublish(
 }
 
 const DECLARATION_REQUIRED = "Please confirm the declaration to publish this work.";
+const AVAILABILITY_BLOCKED = "This work was taken off the market, so put it back on sale before marking it sold.";
+
+/** Bible §18: the commerce domain that goes with the availability the artist picked, or null if its graph refuses the move. */
+function commerceFor(current: string, availability: (typeof ARTIST_AVAILABILITY)[number]): CommerceStatus | null {
+  try {
+    return commerceForAvailability(current, availability);
+  } catch (error) {
+    if (error instanceof IllegalArtworkTransitionError) return null;
+    throw error;
+  }
+}
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** Record that the artist accepted the current declaration; once per artwork and version. */
@@ -124,7 +142,7 @@ const artworkSchema = z.object({
   isPublic: z.boolean().default(true),
   /** Required to publish a work that is not public yet. */
   declarationAccepted: z.boolean().optional(),
-  status: z.enum(["available", "sold", "reserved"]).default("available"),
+  status: z.enum(ARTIST_AVAILABILITY).default("available"),
   category: z
     .union([z.enum(ARTWORK_CATEGORIES), z.literal("")])
     .optional()
@@ -167,6 +185,9 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
     );
   }
   const artworkId = randomUUID();
+  // A new work starts unlisted; one entered as already sold (offline) is sold in the commerce domain too.
+  const commerceStatus = commerceFor("unlisted", data.status);
+  if (!commerceStatus) return formFail(AVAILABILITY_BLOCKED, "status");
   let lifecycleStatus: LifecycleStatus = "draft";
   if (data.isPublic) {
     await assertCanPublish(
@@ -179,7 +200,7 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
     lifecycleStatus = "published";
   }
   await db.transaction(async (tx) => {
-    await tx.insert(artworks).values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus });
+    await tx.insert(artworks).values({ id: artworkId, userId, ...data, pricePaise: price, lifecycleStatus, commerceStatus });
     if (data.isPublic) {
       await recordDeclaration(tx, artworkId, userId);
       await recordGenesis(tx, artworkId, userId);
@@ -219,9 +240,20 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   if (data.imageUrl && data.imageUrl !== current.imageUrl && !isOwnAsset(data.imageUrl, "artwall/artwork")) {
     return formFail("That artwork image could not be verified. Please upload it again.", "imageUrl");
   }
-  // While an order holds the work, checkout owns its availability.
+  // While an order holds the work (a pending checkout, or a platform sale that
+  // was not refunded), checkout owns its availability and its commerce status.
   if (data.status !== current.status && (await hasOrder(id, false))) {
     return formFail("An order is holding this work, so its availability can't be changed.", "status");
+  }
+  // Bible §18: commerce_status follows a hand-set availability in the same
+  // write. An edit that leaves availability alone writes neither column, so it
+  // cannot put back a value a checkout changed in the meantime.
+  const { status, ...fields } = data;
+  let availability: { status?: typeof status; commerceStatus?: CommerceStatus } = {};
+  if (status !== current.status) {
+    const commerceStatus = commerceFor(current.commerceStatus, status);
+    if (!commerceStatus) return formFail(AVAILABILITY_BLOCKED, "status");
+    availability = { status, commerceStatus };
   }
 
   const currentLifecycle = current.lifecycleStatus as LifecycleStatus;
@@ -242,7 +274,7 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   await db.transaction(async (tx) => {
     await tx
       .update(artworks)
-      .set({ ...data, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
+      .set({ ...fields, ...availability, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
       .where(mine);
     if (publishing) {
       await recordDeclaration(tx, id, userId);

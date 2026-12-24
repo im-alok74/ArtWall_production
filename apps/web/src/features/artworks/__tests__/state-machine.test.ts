@@ -12,6 +12,7 @@ import {
   assertArtworkTransition,
   commerceStatesInto,
   COMMERCE_AFTER_UNWOUND_SALE,
+  commerceForAvailability,
   IllegalArtworkTransitionError,
 } from "../state-machine";
 
@@ -69,5 +70,29 @@ describe("commerce on a sale and its refund (Bible §18)", () => {
   it("a refund that unwinds the sale puts the work back on the market", () => {
     expect(COMMERCE_AFTER_UNWOUND_SALE).toBe("listed");
     expect(canTransitionArtwork("commerce", "sold", COMMERCE_AFTER_UNWOUND_SALE)).toBe(true);
+  });
+});
+
+describe("commerce on a hand-set availability (Bible §18)", () => {
+  it("marking a work sold offline sells it in the commerce domain", () => {
+    expect(commerceForAvailability("unlisted", "sold")).toBe("sold");
+    expect(commerceForAvailability("listed", "sold")).toBe("sold");
+    expect(commerceForAvailability("sold", "sold")).toBe("sold");
+  });
+
+  it("taking a sold work back to available or reserved unwinds the sale like a refund", () => {
+    expect(commerceForAvailability("sold", "available")).toBe(COMMERCE_AFTER_UNWOUND_SALE);
+    expect(commerceForAvailability("sold", "reserved")).toBe(COMMERCE_AFTER_UNWOUND_SALE);
+  });
+
+  it("a hold or a return to available leaves an unsold work where it is", () => {
+    expect(commerceForAvailability("unlisted", "reserved")).toBe("unlisted");
+    expect(commerceForAvailability("listed", "available")).toBe("listed");
+    expect(commerceForAvailability("listed", "reserved")).toBe("listed");
+  });
+
+  it("a withdrawn work goes back to unlisted, and cannot be marked sold straight away", () => {
+    expect(commerceForAvailability("withdrawn", "available")).toBe("unlisted");
+    expect(() => commerceForAvailability("withdrawn", "sold")).toThrow(IllegalArtworkTransitionError);
   });
 });
