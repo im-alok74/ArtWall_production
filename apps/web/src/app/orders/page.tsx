@@ -17,6 +17,9 @@ export default async function OrdersPage() {
     <div className="mx-auto max-w-3xl px-6 py-12">
       <h1 className="font-heading text-display">Your orders</h1>
       <p className="mt-2 text-sm">
+        <Link href="/dashboard" className="underline">
+          Your dashboard
+        </Link>{" · "}
         <Link href="/collection" className="underline">
           Your collection
         </Link>{" · "}
