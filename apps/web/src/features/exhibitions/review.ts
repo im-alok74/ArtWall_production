@@ -56,7 +56,7 @@ import { isArtworkBlocked, isArtworkOptedOut, loadTrustDimensions } from "@/feat
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 const REVIEW_ROLE = "curator_admin" as const;
-const QUEUE_STAGES = ["submitted", "under_review", "approved", "scheduled", "installing"] as const;
+const QUEUE_STAGES = ["submitted", "under_review", "approved", "scheduled", "installing", "review"] as const;
 const exhibitionId = z.string({ error: "Which exhibition?" }).trim().min(1, "Which exhibition?").max(64);
 
 async function move(tx: Tx, exhId: string, from: ExhibitionStage, to: ExhibitionStage, actorId: string, note?: string | null) {
@@ -185,6 +185,35 @@ export async function withdrawExhibition(id: string): Promise<Result<null>> {
     });
     refresh(exhId);
     return null;
+  });
+}
+
+/**
+ * paused -> review (Bible §136: "Both restored -> REVIEW -> ACTIVE"). The
+ * owner asks for a paused show to go live again once whatever paused it (a
+ * tag unbound, a failed chain record, a block) is fixed. Every work must pass
+ * the exhibition gate again right now, so a show whose binding or chain proof
+ * is still broken cannot even reach the queue. A curator admin then approves
+ * it from the review queue (review -> published).
+ */
+export async function requestExhibitionResume(id: string): Promise<Result<{ id: string; status: "review" }>> {
+  return attempt("requestExhibitionResume", async () => {
+    const exhId = parseInput(exhibitionId, id);
+    const actor = await getActor();
+    if (!actor) throw new NotAuthorisedError("artist");
+
+    await db.transaction(async (tx) => {
+      const [exh] = await tx
+        .select({ id: exhibitions.id, kind: exhibitions.kind })
+        .from(exhibitions)
+        .where(and(eq(exhibitions.id, exhId), eq(exhibitions.userId, actor.id), eq(exhibitions.status, "paused")))
+        .for("update");
+      if (!exh) throw new PreconditionError("Exhibition not found, not yours, or not paused.");
+      await assertMembersEligible(exh.id, exh.kind, actor.id, tx);
+      await move(tx, exh.id, "paused", "review", actor.id, "Owner asked to go live again");
+    });
+    refresh(exhId);
+    return { id: exhId, status: "review" as const };
   });
 }
 
@@ -324,7 +353,8 @@ const advanceSchema = z.object({
 /**
  * approved -> scheduled (a physical show is matched to a WallOS slot here:
  * Rule 23, the artwork-to-slot mapping lives on the exhibition) ->
- * installing -> published. Going live re-checks every work against the gate,
+ * installing -> published, and review -> published for a paused show the
+ * owner asked to resume (§136). Going live re-checks every work against the gate,
  * because binding or provenance can change between review and install
  * (§136), and moves the works to on_display. The partial unique index from
  * 0094 refuses a second live show on the same slot (Invariant 1).
@@ -333,15 +363,19 @@ export async function advanceExhibitionForm(_previous: ActionState, formData: Fo
   try {
     const actor = await requireAdminRole(REVIEW_ROLE);
     const { exhibitionId: exhId, to, slotId } = formInput(advanceSchema, formData);
-    const from: Record<typeof to, ExhibitionStage> = { scheduled: "approved", installing: "scheduled", published: "installing" };
+    const from: Record<typeof to, ExhibitionStage[]> = {
+      scheduled: ["approved"],
+      installing: ["scheduled"],
+      published: ["installing", "review"],
+    };
 
     await db.transaction(async (tx) => {
       const [exh] = await tx
         .select()
         .from(exhibitions)
-        .where(and(eq(exhibitions.id, exhId), eq(exhibitions.status, from[to])))
+        .where(and(eq(exhibitions.id, exhId), inArray(exhibitions.status, from[to])))
         .for("update");
-      if (!exh) throw new PreconditionError(`That exhibition is not ${from[to]}.`);
+      if (!exh) throw new PreconditionError(`That exhibition is not ${from[to].join(" or ")}.`);
 
       if (to === "scheduled" && exh.kind === "physical") {
         if (!slotId) throw new PreconditionError("Choose the wall slot this show goes on.");
@@ -356,7 +390,15 @@ export async function advanceExhibitionForm(_previous: ActionState, formData: Fo
         const memberIds = await assertMembersEligible(exh.id, exh.kind, actor.id, tx);
         if (exh.kind === "physical") for (const artworkId of memberIds) await markOnDisplay(tx, artworkId);
       }
-      await move(tx, exhId, from[to], to, actor.id, to === "scheduled" && slotId ? `Slot ${slotId}` : null);
+      const current = exh.status as ExhibitionStage;
+      await move(
+        tx,
+        exhId,
+        current,
+        to,
+        actor.id,
+        to === "scheduled" && slotId ? `Slot ${slotId}` : current === "review" ? "Approved to go live again" : null
+      );
     });
     await recordAudit({ actor, action: `exhibition.${to}`, subjectType: "exhibition", subjectId: exhId, after: { slotId: slotId ?? null } });
     refresh(exhId);

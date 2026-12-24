@@ -290,7 +290,7 @@ export async function publishExhibition(
 }
 
 /**
- * published | paused -> ending -> ended. The owner, or an admin.
+ * published | paused | review -> ending -> ended. The owner, or an admin.
  *
  * Publishing moves each member artwork to exhibition_status 'on_display',
  * which takes it off sale until demand crosses its threshold (Bible §14/§42).
@@ -310,7 +310,7 @@ export async function endExhibition(
     const isAdmin = hasRole(actor, "admin");
 
     const result = await db.transaction(async (tx) => {
-      const live = inArray(exhibitions.status, ["published", "paused"]);
+      const live = inArray(exhibitions.status, ["published", "paused", "review"]);
       const [exh] = await tx
         .select()
         .from(exhibitions)

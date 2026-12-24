@@ -7,10 +7,10 @@ import {
   IllegalExhibitionTransitionError,
 } from "../lifecycle";
 
-/** BE-3.08: all 15 stages, every (from, to) pair exercised exhaustively. */
+/** BE-3.08: all 16 stages (0051's 15 plus 0123's review), every (from, to) pair exercised exhaustively. */
 describe("EXHIBITION_STAGES", () => {
-  it("has exactly 15 stages", () => {
-    expect(EXHIBITION_STAGES).toHaveLength(15);
+  it("has exactly 16 stages", () => {
+    expect(EXHIBITION_STAGES).toHaveLength(16);
   });
 });
 
@@ -47,10 +47,23 @@ describe("the real path this codebase uses today", () => {
     expect(canTransitionExhibition("draft", "published")).toBe(true);
   });
 
-  it("published is otherwise only reachable from installing (go-live) or paused (resume)", () => {
+  it("published is otherwise only reachable from installing (go-live) or review (resume)", () => {
     for (const from of EXHIBITION_STAGES) {
-      if (from === "draft" || from === "installing" || from === "paused") continue;
+      if (from === "draft" || from === "installing" || from === "review") continue;
       expect(canTransitionExhibition(from, "published")).toBe(false);
     }
+  });
+});
+
+describe("Bible §136: paused -> review -> published", () => {
+  it("a paused show cannot go straight back to live", () => {
+    expect(canTransitionExhibition("paused", "published")).toBe(false);
+    expect(canTransitionExhibition("paused", "review")).toBe(true);
+    expect(canTransitionExhibition("review", "published")).toBe(true);
+  });
+
+  it("a show in review can be paused again or wound down", () => {
+    expect(canTransitionExhibition("review", "paused")).toBe(true);
+    expect(canTransitionExhibition("review", "ending")).toBe(true);
   });
 });
