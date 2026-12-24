@@ -11,6 +11,7 @@ import {
   categoryLabel,
 } from "@/features/marketplace/categories";
 import { DECLARATION_TEXT } from "@/features/artworks/declaration";
+import { MAX_ARTWORK_PRICE_PAISE, MIN_ARTWORK_PRICE_PAISE } from "@/features/artworks/price-bounds";
 import { ImageDrop } from "@/features/upload/image-drop";
 import type { FieldErrors } from "@/lib/form-result";
 
@@ -273,8 +274,8 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           className="studio-input"
           {...fieldProps(fieldErrors, "price")}
           type="number"
-          min={0}
-          max={20000000}
+          min={MIN_ARTWORK_PRICE_PAISE / 100}
+          max={MAX_ARTWORK_PRICE_PAISE / 100}
           step="any"
           required={!artwork}
           defaultValue={artwork?.pricePaise != null ? artwork.pricePaise / 100 : undefined}
