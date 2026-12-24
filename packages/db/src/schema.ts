@@ -1302,6 +1302,17 @@ export const demandThresholds = pgTable("demand_thresholds", {
 });
 
 /**
+ * The demand-triggered sale's admin switch (0131). Single row, id pinned to 1.
+ * The job triggers sales only when this and DEMAND_TRIGGERED_SALE_ENABLED are both on.
+ */
+export const demandSaleSettings = pgTable("demand_sale_settings", {
+  id: smallint("id").primaryKey().default(1),
+  triggeredSaleEnabled: boolean("triggered_sale_enabled").notNull().default(false),
+  changedBy: text("changed_by"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Versioned Demand Engine weights (Bible §43, 0125). One open row; published
  * rows never change except effective_to. Internal only (§44).
  */
