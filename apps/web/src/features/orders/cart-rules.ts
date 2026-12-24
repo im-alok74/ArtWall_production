@@ -63,6 +63,9 @@ export const EXHIBITION_LOCKED_SQL = `(a.exhibition_status in ('scheduled', 'on_
 /** SQL form of `blocked` for an artworks row aliased `a`. */
 export const BLOCKED_SQL = `exists (select 1 from artwork_blocks b where b.artwork_id = a.id and b.lifted_at is null)`;
 
+/** SQL form of `sellerIdentityVerified` for an artworks row aliased `a`. */
+export const SELLER_VERIFIED_SQL = `coalesce((select su.identity_verified from "user" su where su.id = a."userId"), false)`;
+
 /**
  * The PolicyEngine's primary-sale gate (Bible §2 matrix, rules 5, 25, 26) for
  * one cart line. The trust dimensions other than identity do not take part in
