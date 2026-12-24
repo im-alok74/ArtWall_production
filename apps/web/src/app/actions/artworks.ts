@@ -328,3 +328,39 @@ export async function deleteArtwork(id: string): Promise<FormResult> {
   revalidatePath("/studio/artworks");
   return { ok: true };
 }
+
+/**
+ * Archive a work (Bible §19: the Control Center's Archive action). An
+ * archived work is off the public site and out of the marketplace, but every
+ * record it has (certificate, tag, provenance, editions) is kept, which is
+ * why this exists beside delete. Refused while an order holds the work.
+ */
+export async function archiveArtwork(id: string): Promise<FormResult> {
+  const userId = await getUserId();
+  const mine = and(eq(artworks.id, id), eq(artworks.userId, userId));
+  const [current] = await db.select({ lifecycleStatus: artworks.lifecycleStatus }).from(artworks).where(mine);
+  if (!current) return formFail("We couldn't find that artwork.");
+  if (current.lifecycleStatus === "archived") return { ok: true };
+  if (await hasOrder(id, false)) return formFail("An order is holding this work, so it can't be archived yet.");
+  assertArtworkTransition("lifecycle", current.lifecycleStatus as LifecycleStatus, "archived");
+  await db.update(artworks).set({ lifecycleStatus: "archived", isPublic: false, updatedAt: new Date() }).where(mine);
+  expireCatalog();
+  revalidatePath("/studio/artworks");
+  revalidatePath(`/studio/artworks/${id}`);
+  revalidatePath(`/artwork/${id}`);
+  return { ok: true };
+}
+
+/** Bring an archived work back as a private draft; publishing it again is a separate step. */
+export async function unarchiveArtwork(id: string): Promise<FormResult> {
+  const userId = await getUserId();
+  const mine = and(eq(artworks.id, id), eq(artworks.userId, userId));
+  const [current] = await db.select({ lifecycleStatus: artworks.lifecycleStatus }).from(artworks).where(mine);
+  if (!current) return formFail("We couldn't find that artwork.");
+  if (current.lifecycleStatus !== "archived") return { ok: true };
+  assertArtworkTransition("lifecycle", "archived", "draft");
+  await db.update(artworks).set({ lifecycleStatus: "draft", updatedAt: new Date() }).where(mine);
+  revalidatePath("/studio/artworks");
+  revalidatePath(`/studio/artworks/${id}`);
+  return { ok: true };
+}
