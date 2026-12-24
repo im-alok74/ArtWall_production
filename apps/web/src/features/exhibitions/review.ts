@@ -256,7 +256,7 @@ export async function listExhibitionReviewQueue(): Promise<ReviewQueueItem[]> {
   });
 }
 
-export type SlotOption = { id: string; label: string };
+export type SlotOption = { id: string; label: string; status: string };
 
 /** Every WallOS slot, labelled by its place in the hierarchy, for matching. */
 export async function listSlotOptions(): Promise<SlotOption[]> {
@@ -266,6 +266,7 @@ export async function listSlotOptions(): Promise<SlotOption[]> {
       .select({
         id: wallosSlots.id,
         slot: wallosSlots.label,
+        status: wallosSlots.status,
         wall: walls.name,
         room: roomsZones.name,
         floor: floors.name,
@@ -279,7 +280,11 @@ export async function listSlotOptions(): Promise<SlotOption[]> {
       .innerJoin(buildings, eq(buildings.id, floors.buildingId))
       .innerJoin(venues, eq(venues.id, buildings.venueId))
       .orderBy(asc(venues.name), asc(walls.name), asc(wallosSlots.label));
-    return rows.map((r) => ({ id: r.id, label: `${r.venue} · ${r.building} · ${r.floor} · ${r.room} · ${r.wall} · ${r.slot}` }));
+    return rows.map((r) => ({
+      id: r.id,
+      status: r.status,
+      label: `${r.venue} · ${r.building} · ${r.floor} · ${r.room} · ${r.wall} · ${r.slot}${r.status === "active" ? "" : ` (${r.status})`}`,
+    }));
   });
 }
 
@@ -345,8 +350,10 @@ export async function advanceExhibitionForm(_previous: ActionState, formData: Fo
 
       if (to === "scheduled" && exh.kind === "physical") {
         if (!slotId) throw new PreconditionError("Choose the wall slot this show goes on.");
-        const [slot] = await tx.select({ id: wallosSlots.id }).from(wallosSlots).where(eq(wallosSlots.id, slotId));
+        const [slot] = await tx.select({ id: wallosSlots.id, status: wallosSlots.status }).from(wallosSlots).where(eq(wallosSlots.id, slotId));
         if (!slot) throw new PreconditionError("That wall slot no longer exists.");
+        // Invariant 15 (0120): the trigger refuses it anyway; this says why.
+        if (slot.status !== "active") throw new PreconditionError(`That wall slot is ${slot.status} and cannot take a show.`);
         await tx.update(exhibitions).set({ wallSlotId: slotId }).where(eq(exhibitions.id, exhId));
       }
       if (to === "installing" && exh.kind === "physical" && !exh.wallSlotId) {
@@ -365,6 +372,9 @@ export async function advanceExhibitionForm(_previous: ActionState, formData: Fo
     const text = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : "";
     if (/exhibitions_one_live_per_slot/.test(text)) {
       return fail("Another show is already installing or live on that slot.");
+    }
+    if (/SLOT_NOT_ACTIVE/.test(text)) {
+      return fail("That wall slot is paused or decommissioned and cannot take a show.");
     }
     return error instanceof PreconditionError ? fail(error.message) : fail("That didn't work. The error has been logged.");
   }

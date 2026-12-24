@@ -25,6 +25,11 @@ import {
 } from "@/features/physical-wall/authorize";
 import { VENUE_TYPES } from "@/features/wallos/wall-manager/venue-types";
 import {
+  canChangeSlotStatus,
+  SLOT_STATUSES,
+  type SlotStatus,
+} from "@/features/wallos/slot-status";
+import {
   attempt,
   fail,
   firstIssue,
@@ -120,6 +125,12 @@ const slotPricingSchema = z.object({
     .optional(),
   widthCm: cmSchema,
   heightCm: cmSchema,
+});
+
+const slotStatusSchema = z.object({
+  slotId: idSchema,
+  status: z.enum(SLOT_STATUSES, { error: "Pick active, paused or decommissioned." }),
+  reason: z.string().trim().max(500).optional(),
 });
 
 /** Empty strings arrive from unfilled form fields; treat them as "not set". */
@@ -326,6 +337,74 @@ export async function saveSlotPricing(raw: Record<string, unknown>): Promise<Res
   });
 }
 
+/**
+ * Pause, resume or retire one slot (migration 0120, Bible §69 invariant 15).
+ *
+ * The database is the guard: 0120's triggers refuse any new exhibition,
+ * virtual placement or booking on a slot that is not active, refuse to bring
+ * a decommissioned slot back, and refuse to decommission a slot that still
+ * has a show or a booking on it. The checks here only turn those refusals
+ * into sentences a Wall Manager can act on.
+ */
+export async function setSlotStatus(raw: Record<string, unknown>): Promise<Result<SlotStatus>> {
+  return attempt("setSlotStatus", async () => {
+    const input = parseInput(slotStatusSchema, blankToUndefined(raw));
+    const actor = await requireVenueScope(await venueIdForSlot(input.slotId));
+
+    const [slot] = await db
+      .select({ status: wallosSlots.status })
+      .from(wallosSlots)
+      .where(eq(wallosSlots.id, input.slotId))
+      .limit(1);
+    if (!slot) throw new PreconditionError(`No slot with id "${input.slotId}".`);
+    const from = slot.status as SlotStatus;
+    if (from === input.status) throw new PreconditionError(`This slot is already ${from}.`);
+    if (!canChangeSlotStatus(from, input.status)) {
+      throw new PreconditionError("A decommissioned slot cannot be brought back. Create a new slot instead.");
+    }
+    if (input.status === "decommissioned" && !input.reason) {
+      throw new PreconditionError("Say why this slot is being retired.");
+    }
+
+    try {
+      await db
+        .update(wallosSlots)
+        .set({ status: input.status, updatedAt: new Date() })
+        .where(eq(wallosSlots.id, input.slotId));
+    } catch (error) {
+      const text = errorText(error);
+      if (text.includes("SLOT_IN_USE")) {
+        throw new PreconditionError(
+          "Something is still scheduled, live, placed or booked on this slot. Clear it before retiring the slot."
+        );
+      }
+      if (text.includes("SLOT_DECOMMISSIONED")) {
+        throw new PreconditionError("A decommissioned slot cannot be brought back. Create a new slot instead.");
+      }
+      throw error;
+    }
+
+    await recordAudit({
+      actor,
+      action: "wall_manager.slot_status",
+      subjectType: "slot",
+      subjectId: input.slotId,
+      before: { status: from },
+      after: { status: input.status, reason: input.reason ?? null },
+    });
+    updateTag(WALL_TAG);
+    updateTag(PLACE_TAG);
+    return input.status;
+  });
+}
+
+/** A Postgres error's message, however Drizzle wrapped it (DrizzleQueryError keeps the pg error in `.cause`). */
+function errorText(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const cause = (error as { cause?: unknown }).cause;
+  return `${error.message} ${cause instanceof Error ? cause.message : String(cause ?? "")}`;
+}
+
 // -- reads -------------------------------------------------------------------
 
 /** The venues this caller may manage. Empty for everyone else. */
@@ -368,6 +447,7 @@ export interface ManagedSlot {
   periodDays: number;
   widthCm: number | null;
   heightCm: number | null;
+  status: SlotStatus;
   artworkId: string | null;
 }
 
@@ -409,6 +489,7 @@ export async function listVenueWalls(rawVenueId: string): Promise<ManagedWall[]>
         periodDays: wallosSlots.periodDays,
         slotWidth: wallosSlots.widthCm,
         slotHeight: wallosSlots.heightCm,
+        slotStatus: wallosSlots.status,
         artworkId: virtualWallPlacements.artworkId,
       })
       .from(walls)
@@ -453,6 +534,7 @@ export async function listVenueWalls(rawVenueId: string): Promise<ManagedWall[]>
         periodDays: row.periodDays ?? 30,
         widthCm: row.slotWidth,
         heightCm: row.slotHeight,
+        status: (row.slotStatus ?? "active") as SlotStatus,
         artworkId: row.artworkId,
       });
     }
@@ -509,11 +591,14 @@ export async function searchWalls(raw?: {
         addressLine: venues.addressLine,
         description: venues.description,
         wallCount: rawSql<number>`count(distinct ${walls.id})::int`,
+        // A paused or decommissioned slot (0120) is not bookable, so it is
+        // neither counted as free nor allowed to set the "from" price.
         availableSlots: rawSql<number>`count(distinct case
           when ${wallosSlots.pricePaise} is not null
+           and ${wallosSlots.status} = 'active'
            and ${virtualWallPlacements.id} is null
           then ${wallosSlots.id} end)::int`,
-        fromPaise: rawSql<number | null>`min(${wallosSlots.pricePaise})`,
+        fromPaise: rawSql<number | null>`min(case when ${wallosSlots.status} = 'active' then ${wallosSlots.pricePaise} end)`,
       })
       .from(venues)
       .innerJoin(buildings, eq(buildings.venueId, venues.id))
@@ -636,6 +721,21 @@ export async function setVenueListedForm(
     return result.ok
       ? ok(listed ? "Venue is now listed for artists." : "Venue hidden from search.")
       : fail(result.error);
+  } catch {
+    return fail("That didn't work.");
+  }
+}
+
+/** Pause, resume or retire a slot from the slot page. */
+export async function setSlotStatusForm(
+  _previous: ActionState,
+  formData: FormData
+): Promise<ActionState> {
+  try {
+    const parsed = slotStatusSchema.safeParse(blankToUndefined(Object.fromEntries(formData)));
+    if (!parsed.success) return fail(firstIssue(parsed.error));
+    const result = await setSlotStatus(parsed.data);
+    return result.ok ? ok(`Slot is now ${result.data}.`, result.data) : fail(result.error);
   } catch {
     return fail("That didn't work.");
   }
