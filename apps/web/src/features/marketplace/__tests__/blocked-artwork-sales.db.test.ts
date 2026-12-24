@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn() }));
 vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
@@ -35,6 +35,7 @@ describe("a staff-blocked work is neither discovered nor sold", () => {
   it("is refused at cart, checkout and offers and hidden from discovery, until the block is lifted", async () => {
     const owner = await makeUser();
     await makeProfile(owner.id, { published: true });
+    await verifyIdentity(owner.id);
     const art = await makeArtwork(owner.id, { pricePaise: 100_000 });
     const held = await makeArtwork(owner.id, { pricePaise: 100_000 });
     const admin = await makeUser("admin");

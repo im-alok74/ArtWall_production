@@ -1,3 +1,5 @@
+import { canPrimarySell, type Decision, type ReasonCode } from "@/features/policy/engine";
+
 /**
  * Cart staleness rules. Pure.
  *
@@ -17,6 +19,7 @@ export type CartIssue =
   | "unpublished"
   | "on_exhibition"
   | "seller_unpublished"
+  | "seller_unverified"
   | "unpriced"
   | "blocked";
 
@@ -34,6 +37,8 @@ export interface CartRow {
     exhibitionLocked?: boolean;
     /** A live staff block (artwork_blocks, 0092). */
     blocked?: boolean;
+    /** The seller's user.identity_verified. Bible §2: an unverified artist cannot primary-sell. */
+    sellerIdentityVerified: boolean;
   };
 }
 
@@ -46,6 +51,7 @@ export const ISSUE_MESSAGES: Record<CartIssue, string> = {
   unpublished: "No longer listed.",
   on_exhibition: "This work is on exhibition and not for sale.",
   seller_unpublished: "The artist's profile is not public right now.",
+  seller_unverified: "The artist has not finished identity verification, so this work cannot be bought yet.",
   unpriced: "This work has no price.",
   blocked: "This work is not available.",
 };
@@ -57,18 +63,52 @@ export const EXHIBITION_LOCKED_SQL = `(a.exhibition_status in ('scheduled', 'on_
 /** SQL form of `blocked` for an artworks row aliased `a`. */
 export const BLOCKED_SQL = `exists (select 1 from artwork_blocks b where b.artwork_id = a.id and b.lifted_at is null)`;
 
-/** The first reason this line cannot be bought, or null when it can. */
+/**
+ * The PolicyEngine's primary-sale gate (Bible §2 matrix, rules 5, 25, 26) for
+ * one cart line. The trust dimensions other than identity do not take part in
+ * a first-hand sale, so they are passed as false: no COA, blockchain record or
+ * exhibition is needed to sell primary.
+ */
+export function primarySaleDecision(a: NonNullable<CartRow["artwork"]>): Decision {
+  return canPrimarySell({
+    trust: {
+      identityVerified: a.sellerIdentityVerified,
+      physicalBindingVerified: false,
+      blockchainAnchored: false,
+      coaIssued: false,
+      curationApproved: false,
+    },
+    isPublished: a.isPublic,
+    artworkBlocked: Boolean(a.blocked),
+    availability: a.status,
+    hasPrice: a.pricePaise !== null && Number.isSafeInteger(a.pricePaise) && a.pricePaise > 0,
+  });
+}
+
+/**
+ * The first reason this line cannot be bought, or null when it can.
+ *
+ * The gate itself is canPrimarySell; this only picks which of its reasons to
+ * show first, and adds the cart's own checks the engine does not model (own
+ * work, exhibition lock, the artist's profile being hidden). The order is the
+ * most useful message first: a sold work says "Sold", not "No longer listed".
+ */
 export function classifyCartRow(row: CartRow, buyerId: string): CartIssue | null {
   const a = row.artwork;
   if (!a) return "missing";
-  if (a.blocked) return "blocked";
+  const { reasons } = primarySaleDecision(a);
+  const refused = (code: ReasonCode) => reasons.includes(code);
+  if (refused("ARTWORK_BLOCKED")) return "blocked";
   if (a.sellerId === buyerId) return "own_work";
-  if (a.status === "sold") return "sold";
-  if (a.status === "reserved") return "reserved";
-  if (a.status !== "available") return "unavailable";
-  if (!a.isPublic) return "unpublished";
+  if (refused("NOT_AVAILABLE")) {
+    if (a.status === "sold") return "sold";
+    if (a.status === "reserved") return "reserved";
+    return "unavailable";
+  }
+  if (refused("ARTWORK_NOT_PUBLISHED")) return "unpublished";
   if (a.exhibitionLocked) return "on_exhibition";
   if (!a.sellerPublished) return "seller_unpublished";
-  if (a.pricePaise === null || !Number.isSafeInteger(a.pricePaise) || a.pricePaise <= 0) return "unpriced";
+  if (refused("IDENTITY_NOT_VERIFIED")) return "seller_unverified";
+  if (refused("NO_PRICE")) return "unpriced";
   return null;
 }
