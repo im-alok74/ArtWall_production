@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "vitest";
 
 import sitemap, { generateSitemaps } from "@/app/sitemap";
+import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 
 afterAll(purgeTestData);
@@ -68,4 +69,10 @@ test("sitemap lists published exhibitions and public collections only", async ()
   expect(has(`/collections/${open}`)).toBe(true);
   expect(has(`/collections/${closed}`)).toBe(false);
   expect(urls.some((u) => u.includes(owner.id))).toBe(false);
+});
+
+test("sitemap lists one /art/[artform] landing page per marketplace category", async () => {
+  const urls = (await sitemap()).map((e) => e.url);
+  for (const c of ARTWORK_CATEGORIES) expect(urls.some((u) => u.endsWith(`/art/${c}`))).toBe(true);
+  expect(urls.filter((u) => u.includes("/art/"))).toHaveLength(ARTWORK_CATEGORIES.length);
 });
