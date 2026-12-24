@@ -8,6 +8,7 @@ import { db } from "@/lib/db/index";
 import { artworkOffers, artworks } from "@/lib/db/schema";
 import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
+import { notBlocked } from "@/features/marketplace/not-blocked";
 import { purchasability } from "@/features/marketplace/purchasable";
 import { canCreateOffer, type ReasonCode } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
@@ -151,7 +152,8 @@ export async function makeOffer(input: {
         status: artworks.status,
         exhibitionStatus: artworks.exhibitionStatus,
         isPublic: artworks.isPublic,
-        blocked: sql<boolean>`exists (select 1 from artwork_blocks b where b.artwork_id = ${artworks.id} and b.lifted_at is null)`,
+        // A live staff block, read rather than filtered so the gate can see it.
+        blocked: sql<boolean>`not (${notBlocked})`,
       })
       .from(artworks)
       .where(eq(artworks.id, parsed.artworkId))
