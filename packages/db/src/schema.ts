@@ -1285,6 +1285,21 @@ export const demandAggregates = pgTable("demand_aggregates", {
 });
 
 /**
+ * Versioned Demand Engine weights (Bible §43, 0125). One open row; published
+ * rows never change except effective_to. Internal only (§44).
+ */
+export const demandWeightVersions = pgTable("demand_weight_versions", {
+  id: text("id").primaryKey(),
+  version: integer("version").notNull(),
+  weights: jsonb("weights").notNull(),
+  effectiveFrom: timestamp("effective_from", { withTimezone: true }).notNull().defaultNow(),
+  effectiveTo: timestamp("effective_to", { withTimezone: true }),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * Escrow (DB-3.09, 0049; release state added BE-3.11, 0057). Linked to
  * pw_bookings (this codebase's "order").
  */
