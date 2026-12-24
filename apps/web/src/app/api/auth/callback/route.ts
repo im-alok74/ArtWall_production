@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
+import { recordSignupConsent } from "@/features/onboarding/record-signup-consent";
+import { isSignupConsentParam, SIGNUP_CONSENT_PARAM } from "@/features/onboarding/signup-consent";
 import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, signAdminTimer } from "@/lib/admin-idle";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
@@ -24,7 +26,7 @@ export async function GET(request: Request) {
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.exchangeCodeForSession(code);
+  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
     // The code is single-use and short-lived, so a stale or replayed link ends
@@ -32,6 +34,19 @@ export async function GET(request: Request) {
     // whoever followed the link.
     console.error("[auth] Code exchange failed", error);
     return NextResponse.redirect(new URL("/sign-in?error=auth_failed", url.origin));
+  }
+
+  // Sign-up from the form (Google, or an email confirmation link) carries the
+  // consent the person ticked there (Bible §121). Recorded for the account the
+  // code just signed in, never for an id taken from the URL. Idempotent, so a
+  // consent already written at sign-up is left as it was.
+  const userId = data?.user?.id;
+  if (userId && isSignupConsentParam(url.searchParams.get(SIGNUP_CONSENT_PARAM))) {
+    try {
+      await recordSignupConsent(userId);
+    } catch (consentError) {
+      console.error("[auth] Could not record sign-up consent", consentError);
+    }
   }
 
   const response = NextResponse.redirect(new URL(next, url.origin));

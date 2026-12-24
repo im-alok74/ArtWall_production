@@ -5,6 +5,10 @@ import {
   signOut as signOutAction,
   signUpWithPassword,
 } from "@/features/onboarding/auth-actions";
+import {
+  SIGNUP_CONSENT_PARAM,
+  SIGNUP_CONSENT_VERSION,
+} from "@/features/onboarding/signup-consent";
 import { createClient } from "@/lib/supabase/client";
 
 /**
@@ -31,13 +35,16 @@ export const authClient = {
       password,
       name,
       next,
+      consent,
     }: {
       email: string;
       password: string;
       name: string;
       next?: string;
+      /** The sign-up consent box. The server action refuses anything but true. */
+      consent: boolean;
     }) {
-      return signUpWithPassword(email, password, name, next);
+      return signUpWithPassword(email, password, name, next, consent);
     },
   },
 
@@ -46,15 +53,26 @@ export const authClient = {
       return signInWithPassword(email, password);
     },
 
-    async social({ provider, callbackURL }: { provider: "google"; callbackURL: string }) {
+    async social({
+      provider,
+      callbackURL,
+      signupConsent = false,
+    }: {
+      provider: "google";
+      callbackURL: string;
+      /** Ticked the sign-up consent box: the callback records it for the new account. */
+      signupConsent?: boolean;
+    }) {
       const supabase = createClient();
+      const params = new URLSearchParams({ next: callbackURL });
+      if (signupConsent) params.set(SIGNUP_CONSENT_PARAM, SIGNUP_CONSENT_VERSION);
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
           // `next` is read back by /api/auth/callback, which re-checks that it
           // is a same-site path before redirecting — the caller already
           // rejects protocol-relative URLs, and the route does not trust that.
-          redirectTo: `${window.location.origin}/api/auth/callback?next=${encodeURIComponent(callbackURL)}`,
+          redirectTo: `${window.location.origin}/api/auth/callback?${params.toString()}`,
         },
       });
       return { error: error ? { code: error.code, message: error.message } : null };
