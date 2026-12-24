@@ -102,8 +102,7 @@ async function exhibitionVenue(run: Rows, exhibitionId: string): Promise<{ kind:
   return rows[0] ? { kind: rows[0].kind, venueId: rows[0].venue_id } : null;
 }
 
-async function authorizeFor(run: Rows, subject: Subject): Promise<Actor> {
-  const actor = await getActor();
+async function authorizeFor(actor: Actor | null, run: Rows, subject: Subject): Promise<Actor> {
   if (!actor) throw new NotAuthorisedError("staff");
   if (hasRole(actor, "staff")) return actor;
   if (await hasAdminRole(actor, "venue_admin")) return actor;
@@ -125,9 +124,10 @@ export async function fileConditionReport(raw: z.input<typeof reportSchema>): Pr
       throw new PreconditionError("Every photo must be a condition-report upload.");
     }
 
+    const caller = await getActor();
     const id = await inTransaction(async (client) => {
       const run = onClient(client);
-      const actor = await authorizeFor(run, input);
+      const actor = await authorizeFor(caller, run, input);
       const artworkId = input.artworkId ?? null;
 
       if (input.subjectType === "exhibition") {
@@ -226,7 +226,7 @@ function toView(r: ReportRow): ConditionReportView {
 export async function listConditionReports(subjectType: string, subjectId: string): Promise<ConditionReportView[]> {
   return readSafely("listConditionReports", [], async () => {
     const subject = parseInput(subjectSchema, { subjectType, subjectId });
-    await authorizeFor(onPool, subject);
+    await authorizeFor(await getActor(), onPool, subject);
     const column = subject.subjectType === "exhibition" ? "exhibition_id" : "booking_id";
     const { rows } = await pool.query<ReportRow>(
       `select ${reportColumns}
@@ -256,6 +256,9 @@ export async function fileConditionReportForm(_previous: ActionState, formData: 
   try {
     const parsed = reportFormSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return fail(firstIssue(parsed.error));
+    // fileConditionReport decides what this caller may file; a signed-out
+    // visitor is turned away before anything else runs.
+    if (!(await getActor())) return fail("Sign in as wall staff to file a condition report.");
     const f = parsed.data;
     const result = await fileConditionReport({
       subjectType: f.subjectType as "exhibition" | "booking",
