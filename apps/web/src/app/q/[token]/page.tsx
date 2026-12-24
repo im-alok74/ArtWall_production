@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { features } from "@/config/site";
 import { resolveToken } from "@/features/physical-wall/data/tokens";
 import { recordScan } from "@/features/physical-wall/actions/visitor";
-import { recordDemandSignal } from "@/features/demand/signals";
+import { recordScanDemand } from "@/features/demand/scan-signal";
 import { getSlotPublicView } from "@/features/wallos/slot-qr";
 
 export const metadata: Metadata = {
@@ -51,16 +51,24 @@ export default async function QrResolverPage({
     // an opaque visit id and nothing else.
     const visitId = (await cookies()).get("pw_visit")?.value ?? null;
     await recordScan(subjectId, visitId);
+    // Bible §42: a scan is a demand signal, but only once it passes the §45
+    // fraud gate (bot user agents, per-visitor daily cap, network velocity).
+    await recordScanDemand([subjectId], "scan");
     redirect(`/physical-wall/a/${subjectId}`);
   }
 
   if (subjectType === "slot") {
     // Rule 22: the code names the slot; what hangs there is looked up now, so
     // the sticker survives every rotation. A scan counts as demand for each
-    // work currently on the slot (Bible §42), never for the slot itself.
+    // work currently on the slot (Bible §42), never for the slot itself, and
+    // only through the §45 gate, which counts one scan of the code once
+    // against the network cap however many works hang there.
     const view = await getSlotPublicView(subjectId);
     if (!view) return <UnreadableCode reason="unknown" />;
-    await Promise.all(view.artworks.map((a) => recordDemandSignal(a.id, "scan")));
+    await recordScanDemand(
+      view.artworks.map((a) => a.id),
+      "scan"
+    );
     redirect(`/wall/${subjectId}`);
   }
 
