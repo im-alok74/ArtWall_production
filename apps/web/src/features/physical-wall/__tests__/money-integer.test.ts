@@ -22,6 +22,8 @@ const MONEY_PATHS = [
   "src/features/physical-wall/refunds.ts",
   "src/features/physical-wall/actions/invoice.ts",
   "src/features/physical-wall/actions/payment.ts",
+  // ArtTag hardware prices (Bible §9/§13): integer paise like the rest.
+  "src/features/art-tags/pricing.ts",
 ];
 
 // Presentation helpers are the one place rupees exist; they are named, not guessed.
