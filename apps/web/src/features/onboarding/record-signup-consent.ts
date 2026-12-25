@@ -34,3 +34,23 @@ export async function recordSignupConsent(userId: string): Promise<boolean> {
   `) as { id: string }[];
   return rows.length > 0;
 }
+
+/**
+ * Does this account hold a live `account` consent right now?
+ *
+ * A withdrawn row is not a yes, and neither is a row with granted = false.
+ * Throws when the database cannot be read: callers decide which way to fail,
+ * and every caller here fails towards asking.
+ */
+export async function hasAccountConsent(userId: string): Promise<boolean> {
+  const sql = getSql();
+  const rows = (await sql`
+    select 1 from pw_consents
+    where user_id = ${userId}
+      and purpose = ${SIGNUP_CONSENT_PURPOSE}
+      and granted = true
+      and withdrawn_at is null
+    limit 1
+  `) as unknown[];
+  return rows.length > 0;
+}

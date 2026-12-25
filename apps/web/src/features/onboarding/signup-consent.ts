@@ -14,6 +14,7 @@
  */
 
 import { NOTICE_VERSION, type ConsentPurpose } from "@/features/physical-wall/consent";
+import { safeLocalPath } from "@/lib/sign-in-redirect";
 
 /** Which purpose the sign-up box grants. */
 export const SIGNUP_CONSENT_PURPOSE: ConsentPurpose = "account";
@@ -52,4 +53,40 @@ export function hasSignupConsent(value: unknown): value is true {
  */
 export function isSignupConsentParam(value: string | null | undefined): boolean {
   return value === SIGNUP_CONSENT_VERSION;
+}
+
+/**
+ * The consent step for an account that has no live `account` consent.
+ *
+ * "Continue with Google" on the sign-in page can open a brand-new account
+ * without ever showing the sign-up box, and accounts made before the box
+ * existed have no row either. Supabase creates the account before we get a
+ * say, so the next best thing is to stop at this step, with the same unticked
+ * box and notice, before the person reaches anything else (Bible §121).
+ */
+export const ACCOUNT_CONSENT_PATH = "/consent";
+
+const CONSENT_STEP = /^\/consent(?:[/?#]|$)/;
+
+/**
+ * Where the consent step returns someone after they agree: a same-site path,
+ * and never the step itself, so it cannot send anyone round in a loop.
+ */
+export function consentStepReturnPath(value: string | null | undefined): string | undefined {
+  const path = safeLocalPath(value);
+  return path && !CONSENT_STEP.test(path) ? path : undefined;
+}
+
+/** The consent step, carrying where the person was headed. */
+export function consentStepPath(next: string | null | undefined): string {
+  const returnTo = consentStepReturnPath(next);
+  return returnTo ? `${ACCOUNT_CONSENT_PATH}?next=${encodeURIComponent(returnTo)}` : ACCOUNT_CONSENT_PATH;
+}
+
+/**
+ * Where a just-signed-in account goes: straight on when it already has a live
+ * `account` consent, otherwise through the consent step first.
+ */
+export function destinationAfterSignIn(hasAccountConsent: boolean, next: string): string {
+  return hasAccountConsent ? next : consentStepPath(next);
 }
