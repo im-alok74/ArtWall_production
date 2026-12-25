@@ -7,6 +7,7 @@ import { useState } from "react";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
 import {
+  consentStepPath,
   SIGNUP_CONSENT_ERROR_CODE,
   SIGNUP_CONSENT_LABEL,
   SIGNUP_CONSENT_REQUIRED_MESSAGE,
@@ -239,7 +240,10 @@ export function AuthForm({
         return;
       }
 
-      router.replace(destination);
+      // An account with no account consent on record (one made before the
+      // sign-up box existed) answers the consent step before going on.
+      const consentRequired = "consentRequired" in result && result.consentRequired;
+      router.replace(consentRequired ? consentStepPath(destination) : destination);
       router.refresh();
     } catch {
       setError(humanError(undefined, undefined, mode));

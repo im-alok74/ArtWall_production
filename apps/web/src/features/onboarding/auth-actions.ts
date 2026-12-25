@@ -11,7 +11,7 @@ import {
   type RateLimitRule,
 } from "@/lib/rate-limit";
 import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, signAdminTimer } from "@/lib/admin-idle";
-import { recordSignupConsent } from "@/features/onboarding/record-signup-consent";
+import { hasAccountConsent, recordSignupConsent } from "@/features/onboarding/record-signup-consent";
 import {
   hasSignupConsent,
   SIGNUP_CONSENT_ERROR_CODE,
@@ -53,17 +53,34 @@ export interface AuthActionResult {
   error: { code?: string; message: string } | null;
 }
 
+/**
+ * `consentRequired` is true when the account signed in has no live `account`
+ * consent (made before the sign-up box existed): the form then sends it
+ * through the consent step rather than into the app (Bible §121).
+ */
 export async function signInWithPassword(
   email: string,
   password: string
-): Promise<AuthActionResult> {
+): Promise<AuthActionResult & { consentRequired?: boolean }> {
   const limited = await limit("sign-in", POLICIES.login, POLICIES["login-identifier"], email);
   if (limited) return limited;
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
-  if (!error) (await cookies()).set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
-  return { error: error ? { code: error.code, message: error.message } : null };
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) return { error: { code: error.code, message: error.message } };
+
+  (await cookies()).set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
+
+  // A failed read asks rather than waves through; the step checks again.
+  let consentRequired = true;
+  if (data.user) {
+    try {
+      consentRequired = !(await hasAccountConsent(data.user.id));
+    } catch (readError) {
+      console.error("[auth] Could not read account consent", readError);
+    }
+  }
+  return { error: null, consentRequired };
 }
 
 /**
