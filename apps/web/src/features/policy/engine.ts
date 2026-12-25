@@ -79,7 +79,18 @@ export type ReasonCode =
   | "ARTWORK_NOT_PUBLISHED"
   | "ALREADY_LISTED"
   | "ALREADY_MINTED"
-  | "ARTWORK_BLOCKED";
+  | "ARTWORK_BLOCKED"
+  | "NOT_AVAILABLE"
+  | "NO_PRICE"
+  | "NOT_OWNER"
+  | "OWN_ARTWORK"
+  | "OPEN_ORDER"
+  | "BINDING_SCAN_NOT_VERIFIED"
+  | "CHAIN_NOT_VERIFIED"
+  | "ARTWORK_MISMATCH"
+  | "SLOT_MISMATCH"
+  | "INSTALLATION_EVIDENCE_MISSING"
+  | "SLOT_NOT_ELIGIBLE";
 
 export interface Decision {
   allow: boolean;
@@ -163,13 +174,163 @@ export function canExhibit(facts: ExhibitFacts): Decision {
   return decide(reasons);
 }
 
-/** BE-3.02: secondary sale requires a published, identity-verified, COA'd work. */
+/** Blockchain provenance approved: the granular level when known, else the boolean. */
+function provenanceApproved(trust: TrustDimensions): boolean {
+  return trust.provenanceLevel
+    ? PROVENANCE_RANK[trust.provenanceLevel] >= PROVENANCE_RANK.P3
+    : trust.blockchainAnchored;
+}
+
+/**
+ * Secondary sale (Bible §2 matrix, rules 10 and 27; §6: a COA-0 work is not
+ * secondary-eligible "until provenance met"). The deciding dimension is
+ * blockchain provenance, not the COA: the matrix allows secondary for "Any"
+ * COA once provenance is approved, and refuses it for a holographic COA with
+ * no blockchain record (rule 7: holographic COA is not blockchain provenance).
+ */
 export function canSecondarySell(facts: SecondarySellFacts): Decision {
   const reasons: ReasonCode[] = [];
   if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
   if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
   if (!facts.trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
-  if (!facts.trust.coaIssued) reasons.push("COA_NOT_ISSUED");
+  if (!provenanceApproved(facts.trust)) reasons.push("BLOCKCHAIN_NOT_ANCHORED");
+  return decide(reasons);
+}
+
+/** Facts for a primary (first-hand) sale. */
+export interface PrimarySellFacts {
+  trust: TrustDimensions;
+  isPublished: boolean;
+  artworkBlocked: boolean;
+  /** artworks.status: only "available" can be sold. */
+  availability: string;
+  /** A price on request (null) cannot go through checkout. */
+  hasPrice: boolean;
+}
+
+/**
+ * Primary sale (Bible §2 matrix; rules 5, 25, 26). An identity-verified
+ * artist can sell first-hand with no COA, no blockchain and no exhibition;
+ * an unverified artist cannot (the matrix's first row).
+ */
+export function canPrimarySell(facts: PrimarySellFacts): Decision {
+  const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
+  if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
+  if (!facts.trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
+  if (facts.availability !== "available") reasons.push("NOT_AVAILABLE");
+  if (!facts.hasPrice) reasons.push("NO_PRICE");
+  return decide(reasons);
+}
+
+/** Facts for binding a QR/NFC tag to an artwork. */
+export interface BindFacts {
+  artworkBlocked: boolean;
+  /** The actor owns the artwork record (or is staff acting for the owner). */
+  actorIsOwner: boolean;
+}
+
+/**
+ * Physical binding (rules 2, 12, 13, 15). Binding needs neither exhibition
+ * nor blockchain, and a replacement tag on an already bound work is allowed:
+ * it becomes a new immutable event (rule 15), so an existing binding is not a
+ * reason to refuse.
+ */
+export function canBind(facts: BindFacts): Decision {
+  const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
+  if (!facts.actorIsOwner) reasons.push("NOT_OWNER");
+  return decide(reasons);
+}
+
+/** Facts for whether a resale can pay an ArtWall royalty. */
+export interface RoyaltyFacts {
+  trust: TrustDimensions;
+  artworkBlocked: boolean;
+}
+
+/**
+ * Royalty eligibility (rule 28; §6 royalty_eligible=false until provenance
+ * met; rule 10: blockchain approval unlocks the royalty infrastructure).
+ */
+export function canReceiveRoyalty(facts: RoyaltyFacts): Decision {
+  const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
+  if (!facts.trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
+  if (!provenanceApproved(facts.trust)) reasons.push("BLOCKCHAIN_NOT_ANCHORED");
+  return decide(reasons);
+}
+
+/** Facts for moving ownership of a work (and its certificate) to someone else. */
+export interface TransferFacts {
+  artworkBlocked: boolean;
+  /** The actor is the current owner of record. */
+  actorIsOwner: boolean;
+  /** An unfinished order holds the work; ownership moves through that order. */
+  hasOpenOrder: boolean;
+}
+
+/** Ownership transfer (rule 30: ownership history is append-only; only the owner moves it). */
+export function canTransferOwnership(facts: TransferFacts): Decision {
+  const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
+  if (!facts.actorIsOwner) reasons.push("NOT_OWNER");
+  if (facts.hasOpenOrder) reasons.push("OPEN_ORDER");
+  return decide(reasons);
+}
+
+/** Facts for opening an offer thread (§17 Part 1). */
+export interface OfferFacts {
+  artworkBlocked: boolean;
+  isPublished: boolean;
+  availability: string;
+  /** The person making the offer already owns the work. */
+  offerorIsOwner: boolean;
+}
+
+/**
+ * Making an offer. The amount rules (50% floor, two counters, 7/14/30-day
+ * validity) live in features/offers/rules.ts; this gate is whether the work
+ * can take an offer at all.
+ */
+export function canCreateOffer(facts: OfferFacts): Decision {
+  const reasons: ReasonCode[] = [];
+  if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
+  if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
+  if (facts.availability !== "available") reasons.push("NOT_AVAILABLE");
+  if (facts.offerorIsOwner) reasons.push("OWN_ARTWORK");
+  return decide(reasons);
+}
+
+/** Facts checked on site, at installation, before a show goes live. */
+export interface ActivationFacts {
+  exhibit: ExhibitFacts;
+  /** A tag scan at the wall verified against this artwork's binding just now. */
+  bindingScanVerified: boolean;
+  /** The artwork's on-chain record was read and matched just now. */
+  chainVerified: boolean;
+  /** The work on the wall is the work the exhibition names. */
+  artworkMatches: boolean;
+  /** It is on the slot the exhibition was scheduled for. */
+  slotMatches: boolean;
+  /** Installation photos / checklist were recorded. */
+  installationEvidence: boolean;
+  /** The slot is active and not decommissioned (§2 VENUE_SLOT_ELIGIBLE, invariant 15). */
+  slotEligible: boolean;
+}
+
+/**
+ * Exhibition activation (§29, §86, rule 24): every eligibility gate of
+ * canExhibit, plus the physical checks done at the wall. All must pass.
+ */
+export function canActivateExhibition(facts: ActivationFacts): Decision {
+  const reasons = [...canExhibit(facts.exhibit).reasons];
+  if (!facts.slotEligible) reasons.push("SLOT_NOT_ELIGIBLE");
+  if (!facts.bindingScanVerified) reasons.push("BINDING_SCAN_NOT_VERIFIED");
+  if (!facts.chainVerified) reasons.push("CHAIN_NOT_VERIFIED");
+  if (!facts.artworkMatches) reasons.push("ARTWORK_MISMATCH");
+  if (!facts.slotMatches) reasons.push("SLOT_MISMATCH");
+  if (!facts.installationEvidence) reasons.push("INSTALLATION_EVIDENCE_MISSING");
   return decide(reasons);
 }
 

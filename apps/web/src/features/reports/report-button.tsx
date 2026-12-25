@@ -14,8 +14,17 @@ const REASONS = [
   ["other", "Something else"],
 ] as const;
 
-/** A small "Report" control for a public artwork. Signed-out visitors are told to sign in. */
-export function ReportButton({ artworkId }: { artworkId: string }) {
+type Subject =
+  | { subjectType: "artwork"; subjectId: string }
+  | { subjectType: "exhibition"; subjectId: string }
+  // A profile is reported by its public handle, the same key the page is served under.
+  | { subjectType: "profile"; subjectId: string };
+
+/**
+ * A small "Report" control for a public artwork, exhibition or artist profile
+ * (Bible §A9). Signed-out visitors are told to sign in by the action.
+ */
+export function ReportButton({ subjectType, subjectId }: Subject) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<(typeof REASONS)[number][0]>("stolen_copied");
   const [note, setNote] = useState("");
@@ -24,7 +33,7 @@ export function ReportButton({ artworkId }: { artworkId: string }) {
 
   function send() {
     startTransition(async () => {
-      const result = await submitReport({ subjectType: "artwork", subjectId: artworkId, reason, note });
+      const result = await submitReport({ subjectType, subjectId, reason, note });
       setMessage(result.ok ? "Thank you. We will look at this." : result.error);
       if (result.ok) setOpen(false);
     });

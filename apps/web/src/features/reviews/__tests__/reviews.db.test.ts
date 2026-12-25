@@ -98,6 +98,20 @@ describe("the verified-purchase gate (rule 39)", () => {
     expect(summary.average).toBe(4);
   });
 
+  it("never shows the buyer's name or handle publicly (Bible §A13, rule 40)", async () => {
+    const { artist, buyer, artworkId } = await scene();
+    await purchase(buyer, artist.id, artworkId, "completed");
+    actAs(buyer);
+    expect((await postReview({ artworkId, rating: 5, body: "Lovely." })).ok).toBe(true);
+
+    actAs(null);
+    const summary = await getArtworkReviews(artworkId);
+    expect(summary.reviews).toHaveLength(1);
+    expect(summary.reviews[0].reviewerName).toBe("Verified buyer");
+    expect(summary.reviews[0].reviewerHandle).toBeNull();
+    expect(JSON.stringify(summary)).not.toContain(buyer.id);
+  });
+
   it("accepts a delivered purchase as well as a completed one", async () => {
     const { artist, buyer, artworkId } = await scene();
     await purchase(buyer, artist.id, artworkId, "delivered");

@@ -645,6 +645,16 @@ body:has(.studio-shell) footer {
   );
   transform: translateY(-1px);
 }
+/* Second-rank action next to a filled .studio-button: same size, outlined,
+   so a row of actions has one clear primary. */
+.studio-button-secondary {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--studio-ink);
+  color: var(--studio-ink);
+}
+.studio-button-secondary:hover {
+  background: color-mix(in srgb, var(--studio-ink) 6%, transparent);
+}
 .studio-input {
   background: var(--studio-bg);
   border: 1px solid var(--studio-border);

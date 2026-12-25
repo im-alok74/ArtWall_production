@@ -3,6 +3,7 @@ import "server-only";
 import { newId } from "@/features/physical-wall/actions/shared";
 import { getSql } from "@/lib/db";
 import type { OutboxRow, OutboxStore } from "@/features/blockchain/outbox-core";
+import { ARTWORK_CHAIN_KINDS, pauseLiveShowsForChainFailure } from "@/features/exhibitions/chain-failure";
 
 /**
  * Enqueue a chain write. Call it inside the SAME transaction as the business
@@ -122,12 +123,22 @@ export function pgOutboxStore(): OutboxStore {
         [id, attempts, nextAttemptAt.toISOString(), error.slice(0, 500)],
       );
     },
+    // Bible §136: a dead artwork registration means the artwork has no
+    // on-chain record, so any live physical show holding it is paused.
     async markDead(id, attempts, error) {
-      await sql.query(
+      const rows = (await sql.query(
         `update chain_outbox set status = 'dead', attempts = $2, last_error = $3, claimed_at = null,
-           updated_at = now() where id = $1`,
+           updated_at = now() where id = $1
+         returning kind, payload->>'artworkId' as artwork_id`,
         [id, attempts, error.slice(0, 500)],
-      );
+      )) as { kind: string; artwork_id: string | null }[];
+      const dead = rows[0];
+      if (dead && ARTWORK_CHAIN_KINDS.has(dead.kind) && dead.artwork_id) {
+        await pauseLiveShowsForChainFailure((text, params) => sql.query(text, params), {
+          artworkIds: [dead.artwork_id],
+          reason: `${dead.kind} write failed (${error.slice(0, 200)})`,
+        });
+      }
     },
   };
 }

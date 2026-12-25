@@ -6,6 +6,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
+import {
+  SIGNUP_CONSENT_ERROR_CODE,
+  SIGNUP_CONSENT_LABEL,
+  SIGNUP_CONSENT_REQUIRED_MESSAGE,
+} from "@/features/onboarding/signup-consent";
 import { authClient } from "@/lib/auth-client";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 
@@ -28,6 +33,10 @@ function humanError(
   mode: AuthMode
 ): { text: string; offerSignIn?: boolean; offerSignUp?: boolean } {
   const normalised = (code ?? message ?? "").toUpperCase();
+
+  if (normalised === SIGNUP_CONSENT_ERROR_CODE) {
+    return { text: SIGNUP_CONSENT_REQUIRED_MESSAGE };
+  }
 
   if (normalised.includes("EMAIL_NOT_CONFIRMED")) {
     return {
@@ -172,6 +181,9 @@ export function AuthForm({
   // settles, which wiped the email after every failed sign-in.
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
+  // The sign-up consent box. Starts unticked: consent has to be given, never
+  // assumed (Bible §121).
+  const [consented, setConsented] = useState(false);
   const [confirmSent, setConfirmSent] = useState(false);
 
   // Only same-site paths are honoured (open redirect).
@@ -186,6 +198,11 @@ export function AuthForm({
     : alternatePath;
 
   async function submit(formData: FormData) {
+    if (isSignUp && !consented) {
+      setError({ text: SIGNUP_CONSENT_REQUIRED_MESSAGE });
+      return;
+    }
+
     setPendingMethod("email");
     setError(null);
 
@@ -195,7 +212,13 @@ export function AuthForm({
       const name = String(formData.get("name") ?? "");
 
       const result = isSignUp
-        ? await authClient.signUp.email({ email, password: pwd, name, next: destination })
+        ? await authClient.signUp.email({
+            email,
+            password: pwd,
+            name,
+            next: destination,
+            consent: consented,
+          })
         : await authClient.signIn.email({ email, password: pwd });
 
       if (result.error) {
@@ -227,6 +250,11 @@ export function AuthForm({
 
   async function signInWithGoogle() {
     if (!googleEnabled || isPending) return;
+    // Google can open a new account too, so the same box gates it on sign-up.
+    if (isSignUp && !consented) {
+      setError({ text: SIGNUP_CONSENT_REQUIRED_MESSAGE });
+      return;
+    }
 
     setPendingMethod("google");
     setError(null);
@@ -235,6 +263,7 @@ export function AuthForm({
       const result = await authClient.signIn.social({
         provider: "google",
         callbackURL: destination,
+        signupConsent: isSignUp && consented,
       });
 
       if (result.error) {
@@ -401,9 +430,20 @@ export function AuthForm({
           <p className="text-foreground text-xs leading-5">{noticeSummary}</p>
           <p className="text-muted-foreground mt-2 text-xs leading-5">
             You&rsquo;ll choose what to publish and what to hear about on the
-            next screen. Creating an account means you agree to us storing your
-            name and email to run it.
+            next screen.
           </p>
+          <label className="text-foreground mt-3 flex items-start gap-2.5 text-xs leading-5">
+            <input
+              type="checkbox"
+              name="consent_account"
+              checked={consented}
+              onChange={(event) => setConsented(event.target.checked)}
+              disabled={isPending}
+              required
+              className="mt-0.5 size-4 shrink-0"
+            />
+            <span>{SIGNUP_CONSENT_LABEL}</span>
+          </label>
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 
-import { makeArtwork, makeUser, makeVenue, purgeTestData, q, RUN, tid } from "@/test/fixtures";
+import { makeArtwork, makeProfile, makeUser, makeVenue, purgeTestData, q, RUN, tid } from "@/test/fixtures";
+import { wallSlotCard } from "@/features/share/cards";
 import { resolveToken } from "@/features/physical-wall/data/tokens";
 import { ensureSlotQrToken, getSlotPublicView } from "@/features/wallos/slot-qr";
 
@@ -73,5 +74,41 @@ describe("permanent slot QR (Rule 22)", () => {
     const view = await getSlotPublicView(slot);
     expect(view?.exhibition).toMatchObject({ id: exh, title: "Monsoon show" });
     expect(view?.artworks.map((a) => a.title)).toEqual(["Shown"]);
+  });
+
+  it("names only published artists, leaves blocked works out, and its share card holds no people or prices", async () => {
+    const slot = await makeSlot();
+    const named = await makeUser();
+    await makeProfile(named.id, { published: true });
+    const unnamed = await makeUser();
+    await makeProfile(unnamed.id, { published: false });
+    const a = await makeArtwork(named.id, { title: "By a published artist", pricePaise: 500000 });
+    const b = await makeArtwork(unnamed.id, { title: "By an unpublished artist" });
+    const blocked = await makeArtwork(named.id, { title: "Blocked work" });
+    const exh = tid("exh");
+    await q(
+      `insert into exhibitions (id, user_id, title, status, kind, wall_slot_id, start_date, end_date)
+       values ($1, $2, 'Winter show', 'published', 'physical', $3, '2033-01-01', '2033-01-31')`,
+      [exh, named.id, slot]
+    );
+    for (const art of [a, b, blocked]) {
+      await q(`insert into exhibition_artworks (exhibition_id, artwork_id, display_order) values ($1, $2, 0)`, [exh, art]);
+    }
+    // Blocked after it was hung (a block refuses new exhibition rows).
+    const admin = await makeUser("admin");
+    await q(`insert into artwork_blocks (id, artwork_id, reason, blocked_by) values ($1, $2, 'test block', $3)`, [tid("abk"), blocked, admin.id]);
+
+    const view = await getSlotPublicView(slot);
+    const byTitle = Object.fromEntries(view!.artworks.map((w) => [w.title, w.artistName]));
+    expect(Object.keys(byTitle).sort()).toEqual(["By a published artist", "By an unpublished artist"]);
+    expect(byTitle["By a published artist"]).toMatch(/^Artist /);
+    expect(byTitle["By an unpublished artist"]).toBeNull();
+
+    const card = wallSlotCard(view!);
+    expect(card).toMatchObject({ title: "North wall, slot A1", exhibitionTitle: "Winter show" });
+    const text = JSON.stringify(card);
+    expect(text).not.toContain("Artist ");
+    expect(text).not.toContain("5,000");
+    expect(text).not.toContain(named.email);
   });
 });

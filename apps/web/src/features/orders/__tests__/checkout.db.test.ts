@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { actAs, type TestUser } from "@/test/db-setup";
-import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { grantTestAdminRole, makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 
 /**
  * Marketplace checkout, end to end against the real database: cart, a
@@ -76,6 +76,7 @@ const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", ci
 async function artist(pricePaise = 500_000) {
   const user = await makeUser();
   await makeProfile(user.id, { published: true });
+  await verifyIdentity(user.id);
   const art = await makeArtwork(user.id, { pricePaise });
   return { user, art };
 }
@@ -121,6 +122,8 @@ const sellerOrders = (orderId: string) =>
     [orderId]
   );
 const artStatus = async (id: string) => (await q<{ status: string }>(`select status from artworks where id = $1`, [id]))[0].status;
+const commerceStatus = async (id: string) =>
+  (await q<{ commerce_status: string }>(`select commerce_status from artworks where id = $1`, [id]))[0].commerce_status;
 const ledgerSum = async (holdId: string) =>
   Number(
     (
@@ -150,6 +153,36 @@ describe("cart", () => {
     await q(`update artworks set status = 'sold' where id = $1`, [a.art]);
     expect(await addToCart({ artworkId: a.art })).toMatchObject({ ok: false, error: expect.stringContaining("Sold") });
     expect(await addToCart({ artworkId: "" })).toMatchObject({ ok: false });
+  });
+
+  // Bible §2 matrix: an artist who is not identity verified cannot sell primary.
+  it("refuses an unverified artist's work in the cart and at checkout, and logs the gate", async () => {
+    const a = await artist();
+    const buyer = await makeUser();
+    actAs(buyer);
+    expect((await addToCart({ artworkId: a.art })).ok).toBe(true);
+
+    await q(`update "user" set identity_verified = false where id = $1`, [a.user.id]);
+    const cart = await loadCart(buyer.id);
+    expect(cart.lines[0]).toMatchObject({ issue: "seller_unverified" });
+    expect(cart.hasIssues).toBe(true);
+    expect(await placeCheckout({ address, idempotencyKey: tid("key") })).toMatchObject({ ok: false, error: expect.stringContaining("identity verification") });
+    expect(await artStatus(a.art)).toBe("available"); // nothing reserved
+    expect(
+      await q(`select allowed, reasons from policy_decisions where gate = 'canPrimarySell' and subject_id = $1 order by decided_at desc limit 1`, [a.art])
+    ).toEqual([{ allowed: false, reasons: ["IDENTITY_NOT_VERIFIED"] }]);
+
+    const other = await makeUser();
+    actAs(other);
+    expect(await addToCart({ artworkId: a.art })).toMatchObject({ ok: false, error: expect.stringContaining("identity verification") });
+
+    await q(`update "user" set identity_verified = true where id = $1`, [a.user.id]);
+    actAs(buyer);
+    const o = await startCheckout(buyer, []);
+    expect(o.id).toBeTruthy();
+    expect(
+      await q(`select allowed from policy_decisions where gate = 'canPrimarySell' and subject_id = $1 order by decided_at desc limit 1`, [a.art])
+    ).toEqual([{ allowed: true }]);
   });
 
   it("flags works that went stale while in the cart, blocks checkout, and removeUnavailable clears them", async () => {
@@ -273,6 +306,9 @@ describe("multi-seller checkout and the shared webhook", () => {
     expect(sos.every((s) => s.status === "paid")).toBe(true);
     expect(await artStatus(a.art)).toBe("sold");
     expect(await artStatus(b.art)).toBe("sold");
+    // The commerce domain moves in the same write (unlisted -> sold), not only the legacy status.
+    expect(await commerceStatus(a.art)).toBe("sold");
+    expect(await commerceStatus(b.art)).toBe("sold");
 
     const holds = await q<{ id: string; seller_order_id: string; amount_paise: number; status: string }>(
       `select id, seller_order_id, amount_paise, status from escrow_holds where seller_order_id = any($1::text[])`,
@@ -397,6 +433,9 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
     expect(after.find((s) => s.id === soA.id)).toMatchObject({ status: "paid", refunded_paise: 0 });
     expect(await artStatus(b.art)).toBe("available"); // back on sale
     expect(await artStatus(a.art)).toBe("sold");
+    // Bible §18: the commerce domain moved with the sale and with B's refund.
+    expect(await commerceStatus(a.art)).toBe("sold");
+    expect(await commerceStatus(b.art)).toBe("listed");
     // exactly B's total went back, against the single payment
     const payment = (await q<{ provider_payment_id: string }>(`select provider_payment_id from order_payments where order_id = $1 and status = 'captured'`, [o.id]))[0].provider_payment_id;
     expect(rp.refunds.filter((r) => r.payment_id === payment).map((r) => r.amount)).toEqual([soB.total_paise]);
@@ -453,6 +492,9 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
     const finance = await makeUser("admin");
     await grantTestAdminRole(finance.id, "finance_admin");
     actAs(finance);
+    // The artist was verified to sell; the payout checks again, because a
+    // verification can be withdrawn on re-review after the sale.
+    await q(`update "user" set identity_verified = false where id = $1`, [a.user.id]);
     expect(await markPayoutPaid({ payoutId: payouts[0].id, utr: "UTR123456789" })).toMatchObject({ ok: false, error: expect.stringContaining("identity") });
     await q(`update "user" set identity_verified = true where id = $1`, [a.user.id]);
     expect((await markPayoutPaid({ payoutId: payouts[0].id, utr: "UTR123456789" })).ok).toBe(true);

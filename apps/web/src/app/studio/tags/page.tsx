@@ -14,6 +14,7 @@ import {
   TagRowControls,
 } from "@/components/dashboard/tag-actions";
 import { getArtTags } from "@/features/art-tags/actions";
+import { TagQuotePanel } from "@/features/art-tags/components/tag-quote-panel";
 import { chainOutboxEnabled } from "@/features/blockchain/sale-chain-enqueue";
 
 export default async function TagsPage() {
@@ -47,6 +48,8 @@ export default async function TagsPage() {
         </p>
       )}
       <CreateTagForm artworks={artworks} onChain={chain} />
+      {/* Bible §9/§13 list prices with the bulk discount. A quote only. */}
+      <TagQuotePanel />
       {tags.length === 0 ? (
         <div className="studio-card">
           <StudioEmptyState

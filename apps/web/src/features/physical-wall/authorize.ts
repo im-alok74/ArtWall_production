@@ -4,6 +4,7 @@ import { ROLES, roleSatisfies, type Role } from "@artwall/security";
 import { redirect } from "next/navigation";
 
 import { features } from "@/config/site";
+import { ADMIN_MFA_PATH, adminMfaGate, adminMfaRequired } from "@/features/admin-mfa/gate";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import { getSql } from "@/lib/db";
 
@@ -194,7 +195,30 @@ export async function requireRolePage(
   if (!hasRole(actor, required)) {
     redirect("/physical-wall");
   }
+  // Bible §106: with ADMIN_MFA_REQUIRED on, an admin page needs an aal2
+  // session. Sent to enrol or enter a code, then straight back.
+  if (needsAdminStepUp(actor, required)) {
+    redirect(`${ADMIN_MFA_PATH}?next=${encodeURIComponent(returnTo)}`);
+  }
   return actor;
+}
+
+/** Bible §106: an admin-level check, with MFA required, and the session is not aal2. */
+function needsAdminStepUp(actor: Actor, required: Role): boolean {
+  return required === "admin" && adminMfaGate({ required: adminMfaRequired(), aal: actor.aal }) === "step_up";
+}
+
+/**
+ * An admin action refused because the session has not passed two-factor
+ * (Bible §106). A NotAuthorisedError, so every action's error handling
+ * already turns it into this message rather than a generic failure.
+ */
+export class AdminMfaRequiredError extends NotAuthorisedError {
+  constructor() {
+    super("admin");
+    this.message = "Admin actions need two-factor sign-in. Enter a code from your authenticator app first.";
+    this.name = "AdminMfaRequiredError";
+  }
 }
 
 /**
@@ -238,6 +262,9 @@ export async function requireRole(required: Role): Promise<Actor> {
   requirePhysicalWallEnabled();
   const actor = await getActor();
   if (!hasRole(actor, required)) throw new NotAuthorisedError(required);
+  // Bible §106: the same gate as the pages, so an admin action cannot be
+  // called directly to get around the two-factor step.
+  if (needsAdminStepUp(actor as Actor, required)) throw new AdminMfaRequiredError();
   return actor as Actor;
 }
 

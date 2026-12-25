@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeProfile, makeUser, purgeTestData, q, tid, verifyIdentity } from "@/test/fixtures";
 
 vi.mock("next/cache", async (orig) => ({ ...(await orig<object>()), revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
@@ -10,7 +10,7 @@ vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
   createMarketplaceOrder: vi.fn(async () => ({ id: `order_${crypto.randomUUID().slice(0, 12)}` })),
 }));
 
-import { deleteArtwork, updateArtwork } from "@/app/actions/artworks";
+import { createArtwork, deleteArtwork, updateArtwork } from "@/app/actions/artworks";
 import { acceptOffer, declineOffer, makeOffer } from "@/features/offers/actions";
 import { addToCart, removeUnavailableFromCart } from "@/features/orders/actions/cart";
 import { placeCheckout, resumeCheckout } from "@/features/orders/actions/checkout";
@@ -32,6 +32,7 @@ const address = { name: "Asha Rao", phone: "9876543210", line1: "12 MG Road", ci
 async function seller() {
   const user = await makeUser();
   await makeProfile(user.id, { published: true });
+  await verifyIdentity(user.id);
   return { user, art: await makeArtwork(user.id, { pricePaise: 100_000 }) };
 }
 
@@ -96,6 +97,19 @@ describe("editing and deleting a work", () => {
     expect(row).toMatchObject({ title: "Renamed", price_paise: 250_000, imageUrl: "https://example.com/old.jpg" });
   });
 
+  it("refuses a price outside ₹500 to ₹50,00,000 (Bible §A4)", async () => {
+    const a = await seller();
+    // A public work needs an image to pass the publish gate.
+    await q(`update artworks set "imageUrl" = 'https://example.com/old.jpg' where id = $1`, [a.art]);
+    actAs(a.user);
+    for (const price of ["499", "5000001"]) {
+      const result = await updateArtwork(a.art, { ...input, price });
+      expect(result.ok, price).toBe(false);
+    }
+    expect((await updateArtwork(a.art, { ...input, price: "500" })).ok).toBe(true);
+    expect((await updateArtwork(a.art, { ...input, price: "5000000" })).ok).toBe(true);
+  });
+
   it("locks availability while an order holds it and refuses to delete it", async () => {
     const a = await seller();
     actAs(await makeUser());
@@ -114,5 +128,68 @@ describe("editing and deleting a work", () => {
     const gone = await deleteArtwork(a.art);
     expect(gone.ok, JSON.stringify(gone)).toBe(true);
     expect(await q(`select 1 from artworks where id = $1`, [a.art])).toHaveLength(0);
+  });
+});
+
+describe("commerce status follows a hand-set availability (Bible §18)", () => {
+  const commerce = async (id: string) =>
+    (await q<{ status: string; commerce_status: string }>(`select status, commerce_status from artworks where id = $1`, [id]))[0];
+  const edit = (status: string) => ({ title: "Kept", status, isPublic: false });
+
+  it("a work entered as already sold is sold in the commerce domain too", async () => {
+    const artist = await makeUser();
+    actAs(artist);
+    const title = `betest ${tid("c")}`;
+    const r = await createArtwork({ title, status: "sold", isPublic: false });
+    expect(r, JSON.stringify(r)).toEqual({ ok: true });
+    const [row] = await q<{ status: string; commerce_status: string }>(`select status, commerce_status from artworks where title = $1`, [title]);
+    expect(row).toEqual({ status: "sold", commerce_status: "sold" });
+  });
+
+  it("moves with sold offline, back to available, and a reservation", async () => {
+    const a = await seller();
+    actAs(a.user);
+    expect(await commerce(a.art)).toEqual({ status: "available", commerce_status: "unlisted" });
+
+    expect((await updateArtwork(a.art, edit("sold"))).ok).toBe(true);
+    expect(await commerce(a.art)).toEqual({ status: "sold", commerce_status: "sold" });
+
+    // Undoing the offline sale unwinds commerce the same way a refund does.
+    expect((await updateArtwork(a.art, edit("available"))).ok).toBe(true);
+    expect(await commerce(a.art)).toEqual({ status: "available", commerce_status: "listed" });
+
+    // A hold is not a sale: commerce stays put.
+    expect((await updateArtwork(a.art, edit("reserved"))).ok).toBe(true);
+    expect(await commerce(a.art)).toEqual({ status: "reserved", commerce_status: "listed" });
+
+    // Editing other fields leaves commerce alone.
+    expect((await updateArtwork(a.art, { ...edit("reserved"), title: "Renamed again" })).ok).toBe(true);
+    expect(await commerce(a.art)).toEqual({ status: "reserved", commerce_status: "listed" });
+  });
+
+  it("refuses to mark a withdrawn work sold, and puts it back to unlisted when made available", async () => {
+    const a = await seller();
+    await q(`update artworks set status = 'reserved', commerce_status = 'withdrawn' where id = $1`, [a.art]);
+    actAs(a.user);
+    const refused = await updateArtwork(a.art, edit("sold"));
+    expect(refused.ok).toBe(false);
+    expect(await commerce(a.art)).toEqual({ status: "reserved", commerce_status: "withdrawn" });
+
+    expect((await updateArtwork(a.art, edit("available"))).ok).toBe(true);
+    expect(await commerce(a.art)).toEqual({ status: "available", commerce_status: "unlisted" });
+  });
+
+  it("cannot put a work sold through the platform back on sale", async () => {
+    const a = await seller();
+    actAs(await makeUser());
+    await addToCart({ artworkId: a.art });
+    const placed = await placeCheckout({ address, idempotencyKey: tid("key") });
+    expect(placed.ok, JSON.stringify(placed)).toBe(true);
+    // What settlement leaves behind: the order line stays active and both domains say sold.
+    await q(`update artworks set status = 'sold', commerce_status = 'sold' where id = $1`, [a.art]);
+    actAs(a.user);
+    expect((await updateArtwork(a.art, edit("available"))).ok).toBe(false);
+    expect((await updateArtwork(a.art, edit("reserved"))).ok).toBe(false);
+    expect(await commerce(a.art)).toEqual({ status: "sold", commerce_status: "sold" });
   });
 });

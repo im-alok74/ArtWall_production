@@ -4,12 +4,13 @@ import type { PoolClient } from "pg";
 
 import type { Address } from "@/features/orders/address";
 import { activeFacilitatorJoin, facilitatorFromRow } from "@/features/consignments/consignment";
-import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES } from "@/features/orders/cart-rules";
+import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, primarySaleDecision, SELLER_VERIFIED_SQL } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type CartLine } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
 import { recordOrderEvent, releaseArtworks, transitionSellerOrder } from "@/features/orders/transitions";
 import { OFFER_PAY_WINDOW_HOURS } from "@/features/offers/rules";
 import { newId, PreconditionError } from "@/features/physical-wall/actions/shared";
+import { logPolicyDecision } from "@/features/policy/log";
 
 /**
  * Turn a cart into a pending order: one parent `orders` row, one `seller_orders`
@@ -93,13 +94,14 @@ export async function createPendingOrder(
     price: number | null;
     exhibition_locked: boolean;
     blocked: boolean;
+    seller_verified: boolean;
     consignment_id: string | null;
     gallery_user_id: string | null;
     commission_bps: number | null;
   }>(
     `select c.artwork_id, c.curator_user_id, a."userId" as seller_id, a.title, a."imageUrl" as image, a.status,
             a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked,
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified,
             fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
      join artworks a on a.id = c.artwork_id
@@ -112,18 +114,34 @@ export async function createPendingOrder(
   );
   if (rows.length === 0) throw new PreconditionError("Your cart is empty.");
 
-  const problems = rows
-    .map((r) => ({
-      r,
-      issue: classifyCartRow(
-        {
-          artworkId: r.artwork_id,
-          artwork: { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked, blocked: r.blocked },
-        },
-        buyer.id
-      ),
-    }))
-    .filter((x) => x.issue);
+  const checked = rows.map((r) => {
+    const artwork = {
+      sellerId: r.seller_id,
+      status: r.status,
+      isPublic: r.is_public,
+      sellerPublished: Boolean(r.seller_published),
+      pricePaise: r.price,
+      exhibitionLocked: r.exhibition_locked,
+      blocked: r.blocked,
+      sellerIdentityVerified: r.seller_verified,
+    };
+    return { r, artwork, issue: classifyCartRow({ artworkId: r.artwork_id, artwork }, buyer.id) };
+  });
+  // BE-3.06: checkout is where a primary sale is decided, so the gate's
+  // verdict on every line goes to the policy log, allowed or refused.
+  await Promise.all(
+    checked.map(({ r, artwork }) =>
+      logPolicyDecision({
+        gate: "canPrimarySell",
+        subjectType: "artwork",
+        subjectId: r.artwork_id,
+        actorId: buyer.id,
+        decision: primarySaleDecision(artwork),
+        inputs: { sellerIdentityVerified: artwork.sellerIdentityVerified, status: artwork.status, isPublic: artwork.isPublic, blocked: artwork.blocked, pricePaise: artwork.pricePaise },
+      })
+    )
+  );
+  const problems = checked.filter((x) => x.issue);
   if (problems.length > 0) {
     throw new PreconditionError(
       `Some items can't be bought right now: ${problems.map((p) => `${p.r.title} (${ISSUE_MESSAGES[p.issue!]})`).join("; ")} Remove them from your cart to continue.`

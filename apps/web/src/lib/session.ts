@@ -2,6 +2,7 @@ import "server-only";
 
 import { redirect } from "next/navigation";
 
+import { parseAal, type AssuranceLevel } from "@/features/admin-mfa/gate";
 import { createClient } from "@/lib/supabase/server";
 
 export interface SessionUser {
@@ -9,6 +10,11 @@ export interface SessionUser {
   name: string;
   email: string;
   image?: string | null;
+  /**
+   * Authenticator Assurance Level from the verified JWT: `aal2` once the user
+   * has entered a code from an enrolled TOTP factor this session (Bible §106).
+   */
+  aal?: AssuranceLevel | null;
 }
 
 /**
@@ -39,6 +45,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     const claims = data.claims as {
       sub?: string;
       email?: string;
+      aal?: unknown;
       user_metadata?: { name?: string; full_name?: string; avatar_url?: string };
     };
     if (!claims.sub) return null;
@@ -51,6 +58,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
       name: metadata.name ?? metadata.full_name ?? claims.email?.split("@")[0] ?? "",
       email: claims.email ?? "",
       image: metadata.avatar_url ?? null,
+      aal: parseAal(claims.aal),
     };
   } catch (error) {
     // Next signals "this render is dynamic" and "this render is bailing out"

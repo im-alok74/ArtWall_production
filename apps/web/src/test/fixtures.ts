@@ -34,6 +34,15 @@ export async function makeUser(role: "artist" | "admin" | "staff" = "artist"): P
 }
 
 /**
+ * Mark a user identity verified. Bible §2: only an identity-verified artist
+ * can sell primary, so a test that expects a work to be buyable sets this on
+ * its seller (a fresh makeUser is unverified, as a real sign-up is).
+ */
+export async function verifyIdentity(userId: string) {
+  await q(`update "user" set identity_verified = true where id = $1`, [userId]);
+}
+
+/**
  * SEC-3.02/3.03: grant `userId` one of the 8 admin_roles rows directly
  * (bypassing grantAdminRole's own super_admin/self-grant checks — those are
  * exactly what admin-roles.db.test.ts exercises; every other suite that

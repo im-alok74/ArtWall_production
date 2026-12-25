@@ -14,7 +14,8 @@ test("trust views count an issued certificate and not a revoked one", async () =
   await q(`insert into coa_certificates (id, artwork_id, user_id, metadata_hash, status) values ($1, $2, $3, $1, 'draft')`, [id, art, artist.id]);
 
   await q(`update coa_certificates set status = 'issued', issued_at = now() where id = $1`, [id]);
-  expect(await loadTrustDimensionLevels(art)).toMatchObject({ coaLevel: 1, provenanceLevel: 1, transactionEligible: true });
+  // Counted as issued (P1). Not transaction eligible: that needs provenance >= P3 (0118).
+  expect(await loadTrustDimensionLevels(art)).toMatchObject({ coaLevel: 1, provenanceLevel: 1, transactionEligible: false });
 
   await q(`update coa_certificates set status = 'revoked', revoked_at = now() where id = $1`, [id]);
   expect(await loadTrustDimensionLevels(art)).toMatchObject({ coaLevel: 0, provenanceLevel: 0, transactionEligible: false });

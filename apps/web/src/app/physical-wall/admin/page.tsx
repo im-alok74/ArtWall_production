@@ -176,7 +176,7 @@ export default async function AdminOverviewPage() {
           rather than buried in a settings page, because an unset refund policy
           is a legal problem and a placeholder discount is a money problem. */}
       <section className="border-terracotta rounded-md border border-dashed p-5">
-        <h2 className="font-heading text-card">Before you take real money</h2>
+        <h2 className="font-heading text-card">Launch checks</h2>
         <ul className="text-ink-muted mt-3 flex flex-col gap-2 text-sm leading-6">
           {!isRazorpayConfigured() && (
             <li>
@@ -199,13 +199,19 @@ export default async function AdminOverviewPage() {
           )}
           {settings.groupDiscountTiers.length > 0 && (
             <li>
-              <strong className="text-ink">Group discounts are invented numbers.</strong>{" "}
-              The spec names 5+/10+/full-wall tiers but gives no percentages;
-              they are seeded at{" "}
-              {settings.groupDiscountTiers
-                .map((tier) => `${tier.percentBp / 100}%`)
-                .join(" / ")}
-              .
+              <strong className="text-ink">
+                Group discounts are{" "}
+                {settings.groupDiscountTiers
+                  .map((tier) => `${tier.percentBp / 100}%`)
+                  .join(" / ")}
+                .
+              </strong>{" "}
+              These are starting values for the 5+, 10+ and full-wall tiers.
+              Confirm them in{" "}
+              <Link href="/physical-wall/admin/catalogs" className="underline underline-offset-4">
+                Pricing
+              </Link>{" "}
+              before launch.
             </li>
           )}
           <li>
@@ -215,8 +221,7 @@ export default async function AdminOverviewPage() {
           </li>
           {settings.surgeEnabled && (
             <li>
-              <strong className="text-ink">Demand pricing is ON.</strong> It is
-              in the prototype but not in the written spec. Bookings above{" "}
+              <strong className="text-ink">Demand pricing is on.</strong> Bookings above{" "}
               {settings.surgeThresholdPct}% occupancy cost{" "}
               {settings.surgeMultiplierBp / 100}% of list.
             </li>

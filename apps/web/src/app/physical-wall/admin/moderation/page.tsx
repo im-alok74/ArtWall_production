@@ -14,6 +14,15 @@ export default async function AdminModerationPage() {
   const actor = await requireRolePage("admin", "/physical-wall/admin/moderation");
   return (
     <div className="flex flex-col gap-12">
+      {/* Every other admin screen opens with its page title; this one only had
+          section headings, so it had no h1 and its top looked unfinished. */}
+      <div>
+        <h1 className="font-heading text-display">Moderation</h1>
+        <p className="text-ink-muted mt-3 max-w-2xl text-sm leading-6">
+          Visitor photos waiting for review, reports about works, and works
+          blocked from the marketplace.
+        </p>
+      </div>
       <AdminModeration />
       {(await hasAdminRole(actor, "content_admin")) && (
         <>

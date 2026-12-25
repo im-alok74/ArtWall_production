@@ -58,6 +58,7 @@ const navigation: NavItem[] = [
     ],
   },
   { label: "Contacts", href: "/studio/contacts", icon: Users },
+  { label: "Buying", href: "/dashboard", icon: LayoutDashboard },
   { label: "Offers", href: "/offers", icon: Tag },
   { label: "Wishlist", href: "/wishlist", icon: Heart },
   { label: "My collection", href: "/collection", icon: ShoppingBag },

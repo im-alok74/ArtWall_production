@@ -17,12 +17,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const title = collection.title;
   const description = collection.thesis ?? collection.description ?? `${collection.title} — an ArtWall collection.`;
   const canonical = `/collections/${collection.slug}`;
-  const image = collection.artworks.find((a) => a.imageUrl)?.imageUrl;
   return {
     title,
     description,
     alternates: { canonical },
-    openGraph: { title, description, url: canonical, siteName: siteConfig.name, images: image ? [{ url: image }] : undefined },
+    // The image comes from opengraph-image.tsx beside this file.
+    openGraph: { title, description, url: canonical, siteName: siteConfig.name },
   };
 }
 
@@ -68,7 +68,10 @@ export default async function PublicCollectionPage({ params }: { params: Promise
       {curator && (
         <div className="border-hairline mt-6 max-w-2xl rounded border p-4">
           <p className="text-sm">
-            Curated by <span className="font-medium">{curator.displayName}</span>
+            Curated by{" "}
+            <Link href={`/curator/${curator.id}`} className="font-medium hover:underline">
+              {curator.displayName}
+            </Link>
           </p>
           <p className="text-ink-muted mt-1 text-sm leading-6">
             Agreed curator commission: {formatBps(curator.commissionBps)}. The exact

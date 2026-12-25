@@ -88,6 +88,14 @@ export function offerExpiry(validityDays: ValidityDays, from = new Date()): Date
  * Bible asks for the range explicitly. Nothing here can carry a buyer id,
  * because the type has no field for one.
  */
+/**
+ * The fewest opening offers before a price range is shown publicly. With one
+ * offer the "range" is that buyer's exact offer, and with two the low and the
+ * high are each one person's exact figure; from three on, no single buyer's
+ * amount can be read off the page (Bible §A13, §44, rule 40).
+ */
+export const MIN_OFFERS_FOR_PUBLIC_RANGE = 3;
+
 export interface DemandSignal {
   offerCount: number;
   lowPaise: number | null;

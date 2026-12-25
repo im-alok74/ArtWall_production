@@ -1279,9 +1279,60 @@ export const demandSignals = pgTable("demand_signals", {
 /** Demand Engine aggregate (DB-3.14, 0045), upserted by the aggregation job. */
 export const demandAggregates = pgTable("demand_aggregates", {
   artworkId: text("artwork_id").primaryKey(),
+  /** round(Σ weight × value × confidence × recency decay), Bible §43 / 0129. Internal only (§44). */
   score: integer("score").notNull().default(0),
   thresholdCrossedAt: timestamp("threshold_crossed_at", { withTimezone: true }),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Demand-triggered sale thresholds (Patent Cluster 2, 0127). Per venue, per
+ * art form (artworks.category), both, or the platform default; the most
+ * specific row wins (`demand_threshold_for()` in SQL). Internal only (§44).
+ */
+export const demandThresholds = pgTable("demand_thresholds", {
+  id: text("id").primaryKey(),
+  venueId: text("venue_id"),
+  artForm: text("art_form"),
+  threshold: integer("threshold").notNull(),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * The demand-triggered sale's admin switch (0131). Single row, id pinned to 1.
+ * The job triggers sales only when this and DEMAND_TRIGGERED_SALE_ENABLED are both on.
+ */
+export const demandSaleSettings = pgTable("demand_sale_settings", {
+  id: smallint("id").primaryKey().default(1),
+  triggeredSaleEnabled: boolean("triggered_sale_enabled").notNull().default(false),
+  changedBy: text("changed_by"),
+  changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Versioned Demand Engine weights (Bible §43, 0125). One open row; published
+ * rows never change except effective_to. Internal only (§44).
+ */
+export const demandWeightVersions = pgTable("demand_weight_versions", {
+  id: text("id").primaryKey(),
+  version: integer("version").notNull(),
+  weights: jsonb("weights").notNull(),
+  /** Signal type to a 0-1 confidence factor (0129). */
+  confidences: jsonb("confidences")
+    .notNull()
+    .default(
+      sql`'{"view": 0.3, "scan": 0.8, "nfc_tap": 1, "wishlist": 0.7, "share": 0.5, "inquiry": 0.9, "buy_click": 0.7, "offer": 1}'::jsonb`
+    ),
+  /** A signal counts half as much after this many days (0129). */
+  halfLifeDays: integer("half_life_days").notNull().default(14),
+  effectiveFrom: timestamp("effective_from", { withTimezone: true }).notNull().defaultNow(),
+  effectiveTo: timestamp("effective_to", { withTimezone: true }),
+  note: text("note"),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
@@ -1437,6 +1488,8 @@ export const wallosSlots = pgTable("slots", {
   periodDays: integer("period_days").notNull().default(30),
   widthCm: integer("width_cm"),
   heightCm: integer("height_cm"),
+  /** 0120: active | paused | decommissioned. Only an active slot takes a new show. */
+  status: text("status").notNull().default("active"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });

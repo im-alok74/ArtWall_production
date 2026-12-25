@@ -104,10 +104,29 @@ export const features = {
    * is a not-found and every action/webhook branch refuses.
    */
   marketplaceCheckout: process.env.MARKETPLACE_CHECKOUT_ENABLED === "true",
+
+  /**
+   * `demandTriggeredSale` (Patent Cluster 2, Bible §42): the demand
+   * aggregation job may mark an exhibited work's threshold as crossed, which
+   * opens it for sale. Off by default, switched on with
+   * DEMAND_TRIGGERED_SALE_ENABLED=true (the DB test suite turns it on).
+   * This is the deployment gate: the job also needs the Analytics Admin's
+   * switch (demand_sale_settings, 0131) on; see features/demand/sale-switch.ts.
+   *
+   * Off stops new triggers only. A sale already triggered stays open, the same
+   * way the job never un-crosses a threshold, because the cart and checkout
+   * honour `threshold_crossed_at` whatever this flag says.
+   */
+  demandTriggeredSale: process.env.DEMAND_TRIGGERED_SALE_ENABLED === "true",
 } as const;
 
 /**
  * Where a person lands after signing in when no callback was requested.
+ *
+ * /start (src/app/start/page.tsx) sends each person on by role and persona:
+ * admins to the admin shell, artists to /studio, buyers and curators where
+ * /welcome sends them. The note below is about the root layout's takeover,
+ * which still applies on every other page.
  *
  * This is deliberately role-blind — an admin or team-member account signing
  * in still gets sent here first, same as everyone else. src/app/layout.tsx's
@@ -118,4 +137,4 @@ export const features = {
  * met without this constant, or auth-form.tsx, needing to know about roles
  * at all.
  */
-export const POST_AUTH_DESTINATION = features.studio ? "/studio" : "/join";
+export const POST_AUTH_DESTINATION = features.studio ? "/start" : "/join";

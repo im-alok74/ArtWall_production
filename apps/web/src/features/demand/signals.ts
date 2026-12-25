@@ -2,6 +2,7 @@ import "server-only";
 
 import { db } from "@/lib/db/index";
 import { demandSignals } from "@/lib/db/schema";
+import { DEFAULT_SIGNAL_WEIGHTS, type SignalType } from "@/features/demand/weights";
 
 /**
  * Writing demand signals (Bible §14, §42–45).
@@ -15,35 +16,22 @@ import { demandSignals } from "@/lib/db/schema";
  * Weights are the Bible's qualitative bands (§14) mapped onto the integer
  * scale migration 0045 already established (`view` = 1, `wishlist` = 3):
  *   LOW = 1 · MEDIUM = 3 · HIGH = 5
- * §43 says the weights are configurable; this is the default table until a
- * configuration surface exists.
+ * §43 says the weights are configurable: the default table lives in
+ * weights.ts and the live one in `demand_weight_versions` (0125).
  *
  * **Bible §44: a score, threshold or confidence figure must never reach a
  * public surface.** This module only ever writes. Nothing here returns a
  * score, so no caller can accidentally render one.
  */
 
-/** Bible §14's signal list, with its weight band. Extend as signals are wired up. */
-export const SIGNAL_WEIGHTS = {
-  /** Artwork page view. LOW. */
-  view: 1,
-  /** QR scan of a physical tag. MEDIUM. */
-  scan: 3,
-  /** NFC tap. HIGH — hardest to fake, §45. */
-  nfc_tap: 5,
-  /** Save / wishlist. MEDIUM. */
-  wishlist: 3,
-  /** Share. LOW. */
-  share: 1,
-  /** Inquiry about a work — "purchase intent", MEDIUM (§14, CHANGES-PLAN §22.3). */
-  inquiry: 3,
-  /** Buy click. HIGH. */
-  buy_click: 5,
-  /** Offer made. HIGH. */
-  offer: 5,
-} as const;
+/**
+ * The default weight per signal type, snapshotted onto each row. The weights
+ * the aggregation actually uses are the open `demand_weight_versions` row
+ * (0125); see weights.ts.
+ */
+export const SIGNAL_WEIGHTS = DEFAULT_SIGNAL_WEIGHTS;
 
-export type SignalType = keyof typeof SIGNAL_WEIGHTS;
+export type { SignalType };
 
 /**
  * Append one demand signal. Fire-and-forget by design: a signal is telemetry,

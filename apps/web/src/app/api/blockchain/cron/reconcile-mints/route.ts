@@ -5,6 +5,8 @@ import { eq, and, lt, isNotNull } from "drizzle-orm";
 import { expireCatalog } from "@/lib/catalog-cache";
 import { deadline } from "@/lib/cron";
 import { db } from "@/lib/db/index";
+import { getSql } from "@/lib/db";
+import { pauseLiveShowsForChainFailure } from "@/features/exhibitions/chain-failure";
 import { coaCertificates, artistProfiles } from "@/lib/db/schema";
 import { verifyMintTx } from "@/lib/blockchain/chain";
 import { runCron } from "@/lib/cron";
@@ -66,6 +68,15 @@ async function reconcile() {
           .update(coaCertificates)
           .set({ status: "failed", mintError: verdict.reason })
           .where(eq(coaCertificates.id, cert.id));
+        // Bible §136: the mint this artwork's chain proof rests on failed, so
+        // its live physical shows are paused until the owner asks for review.
+        if (cert.artworkId) {
+          const sql = getSql();
+          await pauseLiveShowsForChainFailure((text, params) => sql.query(text, params), {
+            artworkIds: [cert.artworkId],
+            reason: `certificate mint failed (${verdict.reason})`,
+          });
+        }
         failed++;
       } else {
         await db

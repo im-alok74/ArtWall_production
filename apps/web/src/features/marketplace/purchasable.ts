@@ -47,6 +47,8 @@ export interface PurchasableArtwork {
   pricePaise: number | null;
   /** Its own state domain (0047), never folded into `status`. */
   exhibitionStatus: string;
+  /** The seller's user.identity_verified (Bible §2: unverified artists cannot primary-sell). */
+  sellerIdentityVerified: boolean;
 }
 
 /** On exhibition, or on its way onto one: not for sale unless demand triggered it. */
@@ -97,6 +99,7 @@ export function purchasability(
         isPublic: true,
         sellerPublished: true,
         pricePaise: artwork.pricePaise,
+        sellerIdentityVerified: artwork.sellerIdentityVerified,
       },
     },
     // No viewer: use a sentinel that can never equal a stored user id, so the
