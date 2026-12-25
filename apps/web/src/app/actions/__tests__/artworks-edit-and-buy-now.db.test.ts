@@ -15,6 +15,8 @@ import { acceptOffer, declineOffer, makeOffer } from "@/features/offers/actions"
 import { addToCart, removeUnavailableFromCart } from "@/features/orders/actions/cart";
 import { placeCheckout, resumeCheckout } from "@/features/orders/actions/checkout";
 import { loadCart } from "@/features/orders/cart";
+import { createPendingOrder } from "@/features/orders/checkout";
+import { pool } from "@/lib/db/index";
 
 afterAll(purgeTestData);
 beforeAll(async () => {
@@ -191,5 +193,54 @@ describe("commerce status follows a hand-set availability (Bible §18)", () => {
     expect((await updateArtwork(a.art, edit("available"))).ok).toBe(false);
     expect((await updateArtwork(a.art, edit("reserved"))).ok).toBe(false);
     expect(await commerce(a.art)).toEqual({ status: "sold", commerce_status: "sold" });
+  });
+});
+
+describe("an availability edit racing a checkout", () => {
+  const commerce = async (id: string) =>
+    (await q<{ status: string; commerce_status: string }>(`select status, commerce_status from artworks where id = $1`, [id]))[0];
+
+  /** Wait until some other session is queued behind a lock that `pid` holds. */
+  async function blockedBy(pid: number) {
+    for (let i = 0; i < 200; i++) {
+      const waiting = await q(`select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))`, [pid]);
+      if (waiting.length > 0) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error("The edit never waited on the checkout's lock.");
+  }
+
+  it("waits for the checkout's row lock, then sees its hold and leaves the reservation alone", async () => {
+    const a = await seller();
+    const buyer = await makeUser();
+    actAs(buyer);
+    await addToCart({ artworkId: a.art });
+
+    // A checkout still in flight: the work is locked and reserved, and its
+    // order line is written but not committed, so a read outside the lock
+    // would see neither.
+    const checkout = await pool.connect();
+    let pending: ReturnType<typeof updateArtwork> | undefined;
+    try {
+      await checkout.query("begin");
+      await createPendingOrder(checkout, { id: buyer.id, email: buyer.email }, address as never, tid("key"));
+      const [{ pid }] = (await checkout.query<{ pid: number }>(`select pg_backend_pid() as pid`)).rows;
+      actAs(a.user);
+      pending = updateArtwork(a.art, { title: "Kept", status: "sold", isPublic: false });
+      await blockedBy(pid);
+      await checkout.query("commit");
+    } catch (error) {
+      await checkout.query("rollback");
+      throw error;
+    } finally {
+      checkout.release();
+    }
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.message).toMatch(/order is holding this work/);
+    expect(await commerce(a.art)).toEqual({ status: "reserved", commerce_status: "unlisted" });
+    const [order] = await q<{ n: number }>(`select count(*)::int as n from order_items where artwork_id = $1 and active`, [a.art]);
+    expect(order.n).toBe(1);
   });
 });

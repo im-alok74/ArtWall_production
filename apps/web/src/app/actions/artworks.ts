@@ -22,10 +22,11 @@ import {
   assertArtworkTransition,
   commerceForAvailability,
   IllegalArtworkTransitionError,
+  type ArtistAvailability,
   type CommerceStatus,
   type LifecycleStatus,
 } from "@/features/artworks/state-machine";
-import { formFail, formInvalid, type FormResult } from "@/lib/form-result";
+import { formFail, formInvalid, type FormFailure, type FormResult } from "@/lib/form-result";
 
 /**
  * BE-3.03: gate every path that sets an artwork public. `canPublishArtwork`
@@ -211,9 +212,10 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
   revalidatePath("/studio/artworks");
   return { ok: true };
 }
-/** True while an order holds this work, or ever has when `ever`. */
-async function hasOrder(artworkId: string, ever: boolean) {
-  const rows = await db
+/** True while an order holds this work, or ever has when `ever`. Pass `tx` to read inside a transaction. */
+async function hasOrder(artworkId: string, ever: boolean, tx?: Tx) {
+  const reader = tx ?? db;
+  const rows = await reader
     .select({ id: orderItems.id })
     .from(orderItems)
     .where(
@@ -223,6 +225,33 @@ async function hasOrder(artworkId: string, ever: boolean) {
     )
     .limit(1);
   return rows.length > 0;
+}
+
+type AvailabilityWrite = { status?: ArtistAvailability; commerceStatus?: CommerceStatus };
+
+/**
+ * The availability columns an edit writes, given the work's status as `row`
+ * has it, or the reason the edit is refused.
+ *
+ * While an order holds the work (a pending checkout, or a platform sale that
+ * was not refunded), checkout owns its availability and its commerce status.
+ * Bible §18: otherwise commerce_status follows a hand-set availability in the
+ * same write. An edit that leaves availability alone writes neither column, so
+ * it cannot put back a value a checkout changed in the meantime.
+ */
+async function availabilityWrite(
+  id: string,
+  row: { status: string; commerceStatus: string },
+  status: ArtistAvailability,
+  tx?: Tx
+): Promise<{ refused: FormFailure } | { set: AvailabilityWrite }> {
+  if (status === row.status) return { set: {} };
+  if (await hasOrder(id, false, tx)) {
+    return { refused: formFail("An order is holding this work, so its availability can't be changed.", "status") };
+  }
+  const commerceStatus = commerceFor(row.commerceStatus, status);
+  if (!commerceStatus) return { refused: formFail(AVAILABILITY_BLOCKED, "status") };
+  return { set: { status, commerceStatus } };
 }
 
 export async function updateArtwork(id: string, input: unknown): Promise<FormResult> {
@@ -240,21 +269,12 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   if (data.imageUrl && data.imageUrl !== current.imageUrl && !isOwnAsset(data.imageUrl, "artwall/artwork")) {
     return formFail("That artwork image could not be verified. Please upload it again.", "imageUrl");
   }
-  // While an order holds the work (a pending checkout, or a platform sale that
-  // was not refunded), checkout owns its availability and its commerce status.
-  if (data.status !== current.status && (await hasOrder(id, false))) {
-    return formFail("An order is holding this work, so its availability can't be changed.", "status");
-  }
-  // Bible §18: commerce_status follows a hand-set availability in the same
-  // write. An edit that leaves availability alone writes neither column, so it
-  // cannot put back a value a checkout changed in the meantime.
+  // A first look without the lock, so a refusal comes back before the publish
+  // checks below, as it always has. The answer that counts is the second one,
+  // taken under the row lock just before the write.
   const { status, ...fields } = data;
-  let availability: { status?: typeof status; commerceStatus?: CommerceStatus } = {};
-  if (status !== current.status) {
-    const commerceStatus = commerceFor(current.commerceStatus, status);
-    if (!commerceStatus) return formFail(AVAILABILITY_BLOCKED, "status");
-    availability = { status, commerceStatus };
-  }
+  const early = await availabilityWrite(id, current, status);
+  if ("refused" in early) return early.refused;
 
   const currentLifecycle = current.lifecycleStatus as LifecycleStatus;
   let lifecycleStatus = currentLifecycle;
@@ -271,16 +291,32 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   const publishing = data.isPublic && !current.isPublic;
   if (publishing && !declarationAccepted) return formFail(DECLARATION_REQUIRED, "declarationAccepted");
 
-  await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx): Promise<FormResult> => {
+    // The row lock checkout takes (`for update of a`) before it reserves a
+    // work, and that settlement waits on before it marks one sold. Holding it
+    // across the hold check and the write means a checkout cannot reserve the
+    // work in between, and this edit cannot overwrite a reservation or a sale
+    // that committed after the first look. Only this one row is locked, so it
+    // cannot deadlock with checkout's ordered multi-row lock.
+    const [locked] = await tx
+      .select({ status: artworks.status, commerceStatus: artworks.commerceStatus })
+      .from(artworks)
+      .where(mine)
+      .for("update");
+    if (!locked) return formFail("We couldn't find that artwork.");
+    const availability = await availabilityWrite(id, locked, status, tx);
+    if ("refused" in availability) return availability.refused;
     await tx
       .update(artworks)
-      .set({ ...fields, ...availability, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
+      .set({ ...fields, ...availability.set, imageUrl, imagePublicId, pricePaise: price, lifecycleStatus, updatedAt: new Date() })
       .where(mine);
     if (publishing) {
       await recordDeclaration(tx, id, userId);
       await recordGenesis(tx, id, userId);
     }
+    return { ok: true };
   });
+  if (!outcome.ok) return outcome;
   expireCatalog();
   revalidatePath("/studio");
   revalidatePath("/studio/artworks");
