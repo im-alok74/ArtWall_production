@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { POST_AUTH_DESTINATION } from "@/config/site";
-import { recordSignupConsent } from "@/features/onboarding/record-signup-consent";
-import { isSignupConsentParam, SIGNUP_CONSENT_PARAM } from "@/features/onboarding/signup-consent";
+import { hasAccountConsent, recordSignupConsent } from "@/features/onboarding/record-signup-consent";
+import {
+  destinationAfterSignIn,
+  isSignupConsentParam,
+  SIGNUP_CONSENT_PARAM,
+} from "@/features/onboarding/signup-consent";
 import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, signAdminTimer } from "@/lib/admin-idle";
 import { safeLocalPath } from "@/lib/sign-in-redirect";
 import { createClient } from "@/lib/supabase/server";
@@ -49,7 +53,23 @@ export async function GET(request: Request) {
     }
   }
 
-  const response = NextResponse.redirect(new URL(next, url.origin));
+  // No account goes on without a live `account` consent (Bible §121). Someone
+  // who pressed "Continue with Google" on the sign-in page, with no account
+  // yet, never saw the box, so they stop at the consent step first. Nothing is
+  // recorded for them here. If the read fails we still send them to the step,
+  // which checks again and lets a consented account straight through.
+  let destination = next;
+  if (userId) {
+    let consented = false;
+    try {
+      consented = await hasAccountConsent(userId);
+    } catch (readError) {
+      console.error("[auth] Could not read account consent", readError);
+    }
+    destination = destinationAfterSignIn(consented, next);
+  }
+
+  const response = NextResponse.redirect(new URL(destination, url.origin));
   response.cookies.set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
   return response;
 }

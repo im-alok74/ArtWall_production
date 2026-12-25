@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { NOTICE_VERSION, REQUIRED_PURPOSES } from "@/features/physical-wall/consent";
 import {
+  ACCOUNT_CONSENT_PATH,
+  consentStepPath,
+  consentStepReturnPath,
+  destinationAfterSignIn,
   hasSignupConsent,
   isSignupConsentParam,
   SIGNUP_CONSENT_PURPOSE,
@@ -36,5 +40,36 @@ describe("sign-up consent validation (Bible §121)", () => {
     expect(isSignupConsentParam("")).toBe(false);
     expect(isSignupConsentParam("v0")).toBe(false);
     expect(isSignupConsentParam("1")).toBe(false);
+  });
+});
+
+describe("consent step for an account with no account consent (Bible §121)", () => {
+  it("an account that has consented goes straight to where it was headed", () => {
+    expect(destinationAfterSignIn(true, "/discover")).toBe("/discover");
+  });
+
+  it("an account with no consent stops at the step first, keeping the destination", () => {
+    expect(ACCOUNT_CONSENT_PATH).toBe("/consent");
+    expect(destinationAfterSignIn(false, "/discover")).toBe("/consent?next=%2Fdiscover");
+    expect(destinationAfterSignIn(false, "/art/x?tab=story")).toBe(
+      `/consent?next=${encodeURIComponent("/art/x?tab=story")}`
+    );
+  });
+
+  it("never loops back into the step, and drops off-site destinations", () => {
+    expect(consentStepPath("/consent")).toBe("/consent");
+    expect(consentStepPath("/consent?next=/discover")).toBe("/consent");
+    expect(consentStepPath("//evil.example")).toBe("/consent");
+    expect(consentStepPath("https://evil.example/")).toBe("/consent");
+    expect(consentStepPath(null)).toBe("/consent");
+  });
+
+  it("the return path is a same-site path that is not the step", () => {
+    expect(consentStepReturnPath("/discover")).toBe("/discover");
+    expect(consentStepReturnPath("/consented-works")).toBe("/consented-works");
+    expect(consentStepReturnPath("/consent")).toBeUndefined();
+    expect(consentStepReturnPath("/consent/")).toBeUndefined();
+    expect(consentStepReturnPath("/\\evil.example")).toBeUndefined();
+    expect(consentStepReturnPath(undefined)).toBeUndefined();
   });
 });

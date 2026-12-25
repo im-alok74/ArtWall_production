@@ -4,6 +4,13 @@ import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { POST_AUTH_DESTINATION } from "@/config/site";
+import { recordSignupConsent } from "@/features/onboarding/record-signup-consent";
+import {
+  consentStepReturnPath,
+  hasSignupConsent,
+  SIGNUP_CONSENT_REQUIRED_MESSAGE,
+} from "@/features/onboarding/signup-consent";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db/index";
 import { user } from "@/lib/db/schema";
@@ -54,5 +61,32 @@ export async function getOnboardingPersona(): Promise<OnboardingPersona | null> 
       .from(user)
       .where(eq(user.id, userId));
     return (row?.onboardingPersona as OnboardingPersona | null) ?? null;
+  });
+}
+
+const accountConsentSchema = z.object({
+  // Only the boolean itself counts: an untouched box, "on" or a missing field
+  // is not an affirmative act (Bible §121).
+  consent: z.unknown().refine(hasSignupConsent, { error: SIGNUP_CONSENT_REQUIRED_MESSAGE }),
+  next: z.string().optional(),
+});
+
+/**
+ * The consent step (/consent): the signed-in person ticks the account box.
+ *
+ * Records the `account` consent for the account in the verified session, never
+ * for an id sent by the client, against the current notice version. Safe to
+ * submit twice: a live consent is left as it is. Returns where to go next, a
+ * same-site path only.
+ */
+export async function giveAccountConsent(raw: {
+  consent: unknown;
+  next?: string;
+}): Promise<Result<string>> {
+  return attempt("giveAccountConsent", async () => {
+    const input = parseInput(accountConsentSchema, raw);
+    const userId = await getUserId();
+    await recordSignupConsent(userId);
+    return consentStepReturnPath(input.next) ?? POST_AUTH_DESTINATION;
   });
 }
