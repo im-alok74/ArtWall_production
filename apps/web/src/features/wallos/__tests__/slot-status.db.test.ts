@@ -129,6 +129,36 @@ describe("slot status triggers (0120)", () => {
     await setStatus(slotIds[0], "decommissioned");
   });
 
+  it("refuses to decommission a slot whose paused show is waiting in review (0132)", async () => {
+    const owner = await makeUser();
+    const { slotIds } = await makeVenueWithSlots();
+    const exh = await makeExhibition(owner.id, slotIds[0], "paused");
+    await q(`update exhibitions set status = 'review' where id = $1`, [exh]);
+
+    await expect(setStatus(slotIds[0], "decommissioned")).rejects.toThrow(/SLOT_IN_USE/);
+
+    await q(`update exhibitions set status = 'ending' where id = $1`, [exh]);
+    await q(`update exhibitions set status = 'ended' where id = $1`, [exh]);
+    await setStatus(slotIds[0], "decommissioned");
+  });
+
+  it("a show in review on a paused slot cannot go live until the slot resumes", async () => {
+    const owner = await makeUser();
+    const { slotIds } = await makeVenueWithSlots();
+    const exh = await makeExhibition(owner.id, slotIds[0], "paused");
+
+    await setStatus(slotIds[0], "paused");
+    // Asking to resume changes nothing on the wall, so it is not refused...
+    await q(`update exhibitions set status = 'review' where id = $1`, [exh]);
+    // ...but going live again is.
+    await expect(q(`update exhibitions set status = 'published' where id = $1`, [exh])).rejects.toThrow(
+      /SLOT_NOT_ACTIVE/
+    );
+
+    await setStatus(slotIds[0], "active");
+    await q(`update exhibitions set status = 'published' where id = $1`, [exh]);
+  });
+
   it("decommissioned is terminal", async () => {
     const { slotIds } = await makeVenueWithSlots();
     await setStatus(slotIds[0], "decommissioned");
@@ -221,6 +251,22 @@ describe("setSlotStatus (Wall Manager action)", () => {
       errorOf(await setSlotStatus({ slotId: slotIds[0], status: "decommissioned", reason: "Wall removed" }))
     ).toBeNull();
     expect(errorOf(await setSlotStatus({ slotId: slotIds[0], status: "active" }))).toMatch(/cannot be brought back/i);
+  });
+
+  it("refuses to retire a slot while its show is in review, with the same sentence", async () => {
+    const { venueId, slotIds } = await makeVenueWithSlots();
+    const user = await makeUser("artist");
+    await grantTestVenueRole(user.id, venueId, "wall_manager");
+    const owner = await makeUser();
+    const exh = await makeExhibition(owner.id, slotIds[0], "paused");
+    await q(`update exhibitions set status = 'review' where id = $1`, [exh]);
+    actAs(user);
+
+    expect(
+      errorOf(await setSlotStatus({ slotId: slotIds[0], status: "decommissioned", reason: "Wall removed" }))
+    ).toMatch(/still scheduled, live/i);
+    const [row] = await q<{ status: string }>(`select status from slots where id = $1`, [slotIds[0]]);
+    expect(row.status).toBe("active");
   });
 
   it("the server action refuses a virtual placement on a paused slot with a reason", async () => {
