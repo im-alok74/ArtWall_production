@@ -1,9 +1,18 @@
 import "server-only";
 
 import { ROLES, roleSatisfies, type Role } from "@artwall/security";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { features } from "@/config/site";
+import {
+  ADMIN_ACTIVITY_COOKIE,
+  adminActionIdleCheckEnabled,
+  adminActivityCookieOptions,
+  adminIdleState,
+  adminIdleWindowMs,
+  signAdminTimer,
+} from "@/lib/admin-idle";
 import { getSessionUser, type SessionUser } from "@/lib/session";
 import { getSql } from "@/lib/db";
 
@@ -238,7 +247,48 @@ export async function requireRole(required: Role): Promise<Actor> {
   requirePhysicalWallEnabled();
   const actor = await getActor();
   if (!hasRole(actor, required)) throw new NotAuthorisedError(required);
+  if (required === "admin") await requireActiveAdminSession();
   return actor as Actor;
+}
+
+/**
+ * The admin's session went idle (Bible §106). A subclass of
+ * NotAuthorisedError so every action error mapper that already shows the
+ * "needs admin access" text shows this one instead of a generic failure.
+ */
+export class AdminIdleError extends NotAuthorisedError {
+  constructor(minutes: number) {
+    super("admin");
+    this.message = `Your admin session timed out after ${minutes} minutes without activity. Sign in again.`;
+    this.name = "AdminIdleError";
+  }
+}
+
+/**
+ * Bible §106, for admin server actions. The proxy already ends idle sessions on
+ * the admin pages, but a server action can be posted to any path, so an admin
+ * whose timer ran out could still act from a public page. Only runs when
+ * ADMIN_IDLE_TIMEOUT_MINUTES is set, so nothing changes until a deployment opts
+ * in. A stale, missing or forged timer refuses the action (it does not sign the
+ * user out of the rest of the app); a fresh one is renewed, so working through
+ * actions counts as activity.
+ */
+async function requireActiveAdminSession(): Promise<void> {
+  if (!adminActionIdleCheckEnabled()) return;
+  let jar: Awaited<ReturnType<typeof cookies>> | null = null;
+  try {
+    jar = await cookies();
+  } catch {
+    jar = null; // no request to read a timer from: refuse, the safe direction
+  }
+  if (!jar || adminIdleState(jar.get(ADMIN_ACTIVITY_COOKIE)?.value) === "expired") {
+    throw new AdminIdleError(Math.round(adminIdleWindowMs() / 60_000));
+  }
+  try {
+    jar.set(ADMIN_ACTIVITY_COOKIE, signAdminTimer(), adminActivityCookieOptions);
+  } catch {
+    // A Server Component render cannot set cookies; the proxy renews the timer on admin pages.
+  }
 }
 
 /**
