@@ -59,7 +59,7 @@ describe("demand-triggered sale (Patent Cluster 2)", () => {
     // The page's rule now offers Buy Now to a visitor.
     const status = await loadDemandStatus(art);
     expect(status).toEqual({ label: "Strong Demand", thresholdCrossed: true });
-    const work = { ownerId: owner.id, status: "available", pricePaise: 500_000, exhibitionStatus: "on_display" };
+    const work = { ownerId: owner.id, status: "available", pricePaise: 500_000, exhibitionStatus: "on_display", sellerIdentityVerified: true };
     expect(purchasability(work, null, true, status.thresholdCrossed).buyable).toBe(true);
   });
 
