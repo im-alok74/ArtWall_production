@@ -409,9 +409,25 @@ export async function archiveArtwork(id: string): Promise<FormResult> {
   const [current] = await db.select({ lifecycleStatus: artworks.lifecycleStatus }).from(artworks).where(mine);
   if (!current) return formFail("We couldn't find that artwork.");
   if (current.lifecycleStatus === "archived") return { ok: true };
-  if (await hasOrder(id, false)) return formFail("An order is holding this work, so it can't be archived yet.");
+  const held = "An order is holding this work, so it can't be archived yet.";
+  if (await hasOrder(id, false)) return formFail(held);
   assertArtworkTransition("lifecycle", current.lifecycleStatus as LifecycleStatus, "archived");
-  await db.update(artworks).set({ lifecycleStatus: "archived", isPublic: false, updatedAt: new Date() }).where(mine);
+  const outcome = await db.transaction(async (tx): Promise<FormResult> => {
+    // Same row lock as updateArtwork and checkout (`for update of a`): the
+    // hold check and the write happen under it, so a checkout cannot reserve
+    // the work between the look above and the archive.
+    const [locked] = await tx
+      .select({ lifecycleStatus: artworks.lifecycleStatus })
+      .from(artworks)
+      .where(mine)
+      .for("update");
+    if (!locked) return formFail("We couldn't find that artwork.");
+    if (locked.lifecycleStatus === "archived") return { ok: true };
+    if (await hasOrder(id, false, tx)) return formFail(held);
+    await tx.update(artworks).set({ lifecycleStatus: "archived", isPublic: false, updatedAt: new Date() }).where(mine);
+    return { ok: true };
+  });
+  if (!outcome.ok) return outcome;
   expireCatalog();
   revalidatePath("/studio/artworks");
   revalidatePath(`/studio/artworks/${id}`);
