@@ -10,7 +10,7 @@ vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
   createMarketplaceOrder: vi.fn(async () => ({ id: `order_${crypto.randomUUID().slice(0, 12)}` })),
 }));
 
-import { createArtwork, deleteArtwork, updateArtwork } from "@/app/actions/artworks";
+import { archiveArtwork, createArtwork, deleteArtwork, updateArtwork } from "@/app/actions/artworks";
 import { acceptOffer, declineOffer, makeOffer } from "@/features/offers/actions";
 import { addToCart, removeUnavailableFromCart } from "@/features/orders/actions/cart";
 import { placeCheckout, resumeCheckout } from "@/features/orders/actions/checkout";
@@ -242,5 +242,35 @@ describe("an availability edit racing a checkout", () => {
     expect(await commerce(a.art)).toEqual({ status: "reserved", commerce_status: "unlisted" });
     const [order] = await q<{ n: number }>(`select count(*)::int as n from order_items where artwork_id = $1 and active`, [a.art]);
     expect(order.n).toBe(1);
+  });
+
+  it("an archive waits for the checkout's row lock too, then refuses and leaves the work listed", async () => {
+    const a = await seller();
+    const buyer = await makeUser();
+    actAs(buyer);
+    await addToCart({ artworkId: a.art });
+
+    const checkout = await pool.connect();
+    let pending: ReturnType<typeof archiveArtwork> | undefined;
+    try {
+      await checkout.query("begin");
+      await createPendingOrder(checkout, { id: buyer.id, email: buyer.email }, address as never, tid("key"));
+      const [{ pid }] = (await checkout.query<{ pid: number }>(`select pg_backend_pid() as pid`)).rows;
+      actAs(a.user);
+      pending = archiveArtwork(a.art);
+      await blockedBy(pid);
+      await checkout.query("commit");
+    } catch (error) {
+      await checkout.query("rollback");
+      throw error;
+    } finally {
+      checkout.release();
+    }
+
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.message).toMatch(/order is holding this work/);
+    const [row] = await q<{ lifecycle_status: string }>(`select lifecycle_status from artworks where id = $1`, [a.art]);
+    expect(row.lifecycle_status).not.toBe("archived");
   });
 });
