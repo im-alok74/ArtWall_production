@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeBooking, makeProfile, makeSlots, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeArtwork, makeBooking, makeProfile, makeSlots, makeUser, makeWallReadyArtwork, purgeTestData, q, tid } from "@/test/fixtures";
 
 // BC-3.09/3.10: an 'nfc' tag's UID is 7 bytes of hex (it derives the tag's
 // KMS-diversified keys), so nfc fixtures need a random one of that shape.
@@ -101,7 +101,9 @@ describe("IDOR sweep: booking -> artwork chain (SEC-2.02)", () => {
 
     // Someone else's booking, caller's own artwork: still refused (the leaf
     // ownership of the artwork is not enough — the booking link matters too).
-    const myArt = await makeArtwork(owner.id);
+    // Wall-ready, so the only thing that can refuse f2 is ownership (§119's
+    // gate would refuse a P0 work regardless).
+    const myArt = await makeWallReadyArtwork(owner.id);
     actAs(other);
     const theirBooking = await makeBooking(other.id, await makeSlots(1), { status: "held" });
     actAs(owner);

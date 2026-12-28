@@ -12,6 +12,7 @@ import { ArrowLeft, ArrowRight, Check, Circle, CheckCircle2 } from "lucide-react
 
 import { IDLE } from "@/features/physical-wall/action-state";
 import {
+  checkWallArtwork,
   quoteBooking,
   reserveBooking,
 } from "@/features/physical-wall/actions/booking";
@@ -94,6 +95,9 @@ export function BookingFlow({
   const [addonIds, setAddonIds] = useState<string[]>([]);
   // slotId -> artworkId; one artwork per slot, missing/"" = decide later.
   const [slotArtworks, setSlotArtworks] = useState<Record<string, string>>({});
+  // artworkId -> can it go on the wall (§119)? Asked when the work is picked,
+  // so the reason shows here and not at the counter after payment.
+  const [wallChecks, setWallChecks] = useState<Record<string, WallCheck>>({});
   const [agreed, setAgreed] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -150,6 +154,34 @@ export function BookingFlow({
   const chosenSlots = slots.filter((slot) => selected.includes(slot.id));
   const available = slots.filter((slot) => slot.state === "available").length;
 
+  function chooseArtwork(slotId: string, artworkId: string) {
+    setSlotArtworks((current) => ({ ...current, [slotId]: artworkId }));
+    // A refusal is asked again on a re-pick: the artist may have fixed it meanwhile.
+    const known = artworkId ? wallChecks[artworkId]?.status : undefined;
+    if (!artworkId || known === "ok" || known === "checking") return;
+    setWallChecks((current) => ({ ...current, [artworkId]: { status: "checking" } }));
+    void checkWallArtwork(artworkId).then((result) => {
+      const check: WallCheck = !result.ok
+        ? { status: "bad", message: result.error }
+        : result.data.eligible
+          ? { status: "ok" }
+          : { status: "bad", message: result.data.message ?? "This artwork can't go on the wall yet." };
+      setWallChecks((current) => ({ ...current, [artworkId]: check }));
+    }).catch(() => {
+      setWallChecks((current) => ({
+        ...current,
+        [artworkId]: { status: "bad", message: "We couldn't check this work. Pick it again to retry." },
+      }));
+    });
+  }
+
+  // A picked work that has not cleared the wall gate (or is still being
+  // checked) stops the flow; "Decide later" never does.
+  const artworkBlocksBooking = selected.some((slotId) => {
+    const artworkId = slotArtworks[slotId];
+    return Boolean(artworkId) && wallChecks[artworkId]?.status !== "ok";
+  });
+
   function go(next: number) {
     setStep(next);
     setFurthest((f) => Math.max(f, next));
@@ -179,7 +211,13 @@ export function BookingFlow({
   }
 
   const canContinue =
-    step === 1 ? selected.length > 0 : step === 5 ? agreed : true;
+    step === 1
+      ? selected.length > 0
+      : step === 3
+        ? !artworkBlocksBooking
+        : step === 5
+          ? agreed && !artworkBlocksBooking
+          : true;
 
   return (
     <div className="flex flex-col gap-8">
@@ -327,12 +365,8 @@ export function BookingFlow({
                     <select
                       id={`artwork-${slot.id}`}
                       value={slotArtworks[slot.id] ?? ""}
-                      onChange={(event) =>
-                        setSlotArtworks((current) => ({
-                          ...current,
-                          [slot.id]: event.target.value,
-                        }))
-                      }
+                      onChange={(event) => chooseArtwork(slot.id, event.target.value)}
+                      aria-describedby={`artwork-${slot.id}-check`}
                       className={inputClass}
                     >
                       <option value="">Decide later</option>
@@ -351,6 +385,10 @@ export function BookingFlow({
                           </option>
                         ))}
                     </select>
+                    <WallCheckNote
+                      id={`artwork-${slot.id}-check`}
+                      check={slotArtworks[slot.id] ? wallChecks[slotArtworks[slot.id]] : undefined}
+                    />
                   </Field>
                 ))}
 
@@ -516,6 +554,13 @@ export function BookingFlow({
             )}
           </div>
 
+          {step === 5 && artworkBlocksBooking && (
+            <p className="text-destructive mt-3 text-sm leading-6" role="alert">
+              One of the works you picked can&rsquo;t go on the wall yet. Go
+              back to Artwork to see why, or choose &ldquo;Decide later&rdquo;.
+            </p>
+          )}
+
           {step === 5 && (
             <div className="mt-3">
               <FormStatus state={state} />
@@ -591,6 +636,27 @@ export function BookingFlow({
         </aside>
       </form>
     </div>
+  );
+}
+
+type WallCheck =
+  | { status: "checking" }
+  | { status: "ok" }
+  | { status: "bad"; message: string };
+
+function WallCheckNote({ id, check }: { id: string; check: WallCheck | undefined }) {
+  if (!check || check.status === "ok") return <span id={id} hidden />;
+  if (check.status === "checking") {
+    return (
+      <p id={id} className="text-ink-muted mt-2 text-xs leading-5" aria-live="polite">
+        Checking this work can go on the wall&hellip;
+      </p>
+    );
+  }
+  return (
+    <p id={id} className="text-destructive mt-2 text-sm leading-6" role="alert">
+      {check.message}
+    </p>
   );
 }
 

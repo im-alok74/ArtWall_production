@@ -120,6 +120,30 @@ export async function makeArtwork(
   return id;
 }
 
+/**
+ * An artwork that clears the physical wall's exhibition gate (§119, rules
+ * 17/18): its artist is identity verified, a tag is bound to it (B2) and a
+ * mint commitment for it is confirmed on chain (P3). Anything that books a
+ * work onto the wall or puts one live needs this; a plain makeArtwork is P0.
+ */
+export async function makeWallReadyArtwork(
+  userId: string,
+  opts: Parameters<typeof makeArtwork>[1] = {}
+) {
+  await verifyIdentity(userId);
+  const id = await makeArtwork(userId, opts);
+  const tag = tid("tag");
+  await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tag]);
+  await q(`update art_tags set artwork_id = $2, bound_at = now(), bound_by = $3 where id = $1`, [tag, id, userId]);
+  const mint = tid("mint");
+  await q(
+    `insert into mint_commitments (id, artwork_id, user_id, leaf_hash, status) values ($1, $2, $3, $1, 'pending')`,
+    [mint, id, userId]
+  );
+  await q(`update mint_commitments set status = 'minted', token_id = '1', mint_tx_hash = '0xabc' where id = $1`, [mint]);
+  return id;
+}
+
 /** An inactive grid (never the public wall) with `n` available slots. */
 export async function makeSlots(n: number): Promise<string[]> {
   const grid = tid("grid");

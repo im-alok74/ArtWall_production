@@ -24,6 +24,7 @@ import {
 import {
   type ActionState,
   addDays,
+  attempt,
   fail,
   firstIssue,
   formInput,
@@ -31,7 +32,9 @@ import {
   LEDGER_TAG,
   newId,
   ok,
+  parseInput,
   PreconditionError,
+  type Result,
   toActionError,
   WALL_TAG,
 } from "@/features/physical-wall/actions/shared";
@@ -40,6 +43,7 @@ import {
   assertArtworksAssignableIn,
   setSlotArtworksIn,
 } from "@/features/physical-wall/slot-artworks";
+import { assertWallEligible, wallExhibitDecision, wallRefusal } from "@/features/physical-wall/wall-eligibility";
 import { getSql } from "@/lib/db";
 
 /**
@@ -252,6 +256,14 @@ export async function reserveBooking(
         endDate,
       });
 
+      // 3b. §119: a work that can never go live is refused here, before the
+      //     artist signs or pays for a slot it cannot hang on. Same gate as
+      //     go-live. "Decide later" (no artwork) skips it.
+      await assertWallEligible(
+        slotArtworks.map((a) => a.artworkId),
+        { actorId: actor.id, context: { step: "reserveBooking", slotIds } }
+      );
+
       // 4. Price it here, from the locked rows — not from anything the client sent.
       const chosenAddons = addons
         .filter((addon) => addonIds.includes(addon.id))
@@ -366,6 +378,34 @@ export async function reserveBooking(
 }
 
 /**
+ * Can this artwork go on the wall? Asked by the booking flow the moment the
+ * artist picks a work for a slot, so the reason (and the step that fixes it)
+ * shows before they sign or pay, not at the counter (§119). Only the artist's
+ * own works are answered; the server repeats the check when holding the slots
+ * and before payment, so this is a courtesy, not the guard.
+ */
+export async function checkWallArtwork(
+  artworkId: string
+): Promise<Result<{ eligible: boolean; message: string | null }>> {
+  return attempt("checkWallArtwork", async () => {
+    const actor = await requireRole("artist");
+    const id = parseInput(
+      z.string({ error: "Choose an artwork." }).min(1, "Choose an artwork.").max(64),
+      artworkId
+    );
+    const owned = (await getSql()`
+      select title from artworks where id = ${id} and "userId" = ${actor.id} limit 1
+    `) as { title: string | null }[];
+    if (owned.length === 0) throw new PreconditionError("That artwork is not yours to place.");
+
+    const { decision } = await wallExhibitDecision(id);
+    return decision.allow
+      ? { eligible: true, message: null }
+      : { eligible: false, message: wallRefusal(owned[0].title, decision) };
+  });
+}
+
+/**
  * Attach an artwork to a booking that was made without one (F09).
  *
  * Separate from reserving because an artist often books the dates first and
@@ -405,6 +445,10 @@ export async function attachArtwork(
         startDate: booking.rows[0].start_date,
         endDate: booking.rows[0].end_date,
         excludeBookingId: bookingId,
+      });
+      await assertWallEligible([artworkId], {
+        actorId: actor.id,
+        context: { step: "attachArtwork", bookingId },
       });
 
       // No slotId (older single-artwork callers): first slot still empty.

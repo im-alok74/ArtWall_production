@@ -97,8 +97,12 @@ describe("go-live and the chain (§15, §119)", () => {
     const r = await verifyAndGoLive({ status: "idle" } as never, f);
 
     expect(r.status).toBe("error");
-    expect((r as { message: string }).message).toMatch(/PHYSICAL_BINDING_NOT_VERIFIED/);
-    expect((r as { message: string }).message).toMatch(/BLOCKCHAIN_NOT_ANCHORED/);
+    // Staff read this at the counter: sentences with the fixing step, not codes.
+    const message = (r as { message: string }).message;
+    expect(message).toMatch(/can't go on the wall yet\./);
+    expect(message).toMatch(/not bound to a verified tag/);
+    expect(message).toMatch(/Anchor its certificate in Studio > Certificates\./);
+    expect(message).not.toMatch(/[A-Z]+_[A-Z_]+/);
     expect(await q(`select state from pw_slots where id = $1`, [slot])).toEqual([{ state: "received" }]);
     expect(await outboxFor(bk, slot)).toEqual([]);
     expect(await q(`select 1 from chain_outbox where payload->>'artworkId' = $1`, [artworkId])).toEqual([]);

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeArtwork, makeBooking, makeSlots, makeUser, purgeTestData, q } from "@/test/fixtures";
+import { makeArtwork, makeBooking, makeSlots, makeUser, makeWallReadyArtwork, purgeTestData, q } from "@/test/fixtures";
 
 const grid = vi.hoisted(() => ({ id: "" }));
 vi.mock("@/features/physical-wall/data/wall", async (orig) => ({
@@ -44,7 +44,7 @@ const slotRows = (bk: string) =>
 describe("per-slot artwork assignment (0064)", () => {
   it("reserve assigns a distinct artwork to each slot and mirrors the primary onto the booking", async () => {
     const { slots, artist } = await setup(3);
-    const [a1, a2] = [await makeArtwork(artist.id), await makeArtwork(artist.id)];
+    const [a1, a2] = [await makeWallReadyArtwork(artist.id), await makeWallReadyArtwork(artist.id)];
 
     const res = await reserveBooking(idle, form(slots, { [slots[0]]: a1, [slots[2]]: a2 }));
     expect(res.status).toBe("ok");
@@ -74,7 +74,7 @@ describe("per-slot artwork assignment (0064)", () => {
 
   it("an artwork cannot be on the wall twice over overlapping dates", async () => {
     const { slots, artist } = await setup(2);
-    const art = await makeArtwork(artist.id);
+    const art = await makeWallReadyArtwork(artist.id);
     expect((await reserveBooking(idle, form([slots[0]], { [slots[0]]: art }))).status).toBe("ok");
     const second = await reserveBooking(idle, form([slots[1]], { [slots[1]]: art }));
     expect(second.status).toBe("error");
@@ -85,7 +85,7 @@ describe("per-slot artwork assignment (0064)", () => {
 
   it("attachArtwork targets a slot, rejects foreign slots, and moves a work between slots", async () => {
     const { slots, artist } = await setup(2);
-    const art = await makeArtwork(artist.id);
+    const art = await makeWallReadyArtwork(artist.id);
     const bk = await makeBooking(artist.id, slots, { status: "held" });
 
     const att = (slotId?: string) => {

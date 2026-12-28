@@ -11,6 +11,7 @@ import {
   verifyPaymentSignature,
 } from "@/features/physical-wall/razorpay";
 import { settleAndRefund } from "@/features/physical-wall/settlement";
+import { assertWallEligible } from "@/features/physical-wall/wall-eligibility";
 import {
   type ActionState,
   fail,
@@ -71,6 +72,19 @@ export async function startPayment(
     ) {
       return fail("The hold on those slots has expired. Please choose again.");
     }
+
+    // §119: never take money for a slot whose work can never go live. The
+    // reservation already refused such a work, but its trust can change while
+    // the hold is open (a block, a sale), so the gate runs again here, before
+    // any order exists. A slot still on "Decide later" has nothing to check.
+    const attached = (await sql`
+      select artwork_id from pw_booking_slots
+      where booking_id = ${bookingId} and artwork_id is not null
+    `) as { artwork_id: string }[];
+    await assertWallEligible(
+      attached.map((row) => String(row.artwork_id)),
+      { actorId: actor.id, context: { step: "startPayment", bookingId } }
+    );
 
     const order = await createOrder(
       bookingId,
