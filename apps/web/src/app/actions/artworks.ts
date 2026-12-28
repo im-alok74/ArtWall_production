@@ -13,7 +13,7 @@ import { db } from "@/lib/db/index";
 import { artworkDeclarations, artworks, orderItems, provenanceEvents } from "@/lib/db/schema";
 import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { toPaise } from "@/features/physical-wall/money";
-import { ARTWORK_PRICE_RANGE_MESSAGE, isArtworkPriceInRange } from "@/features/artworks/price-bounds";
+import { ARTWORK_PRICE_RANGE_MESSAGE, artworkPriceRangeMessage, isArtworkPriceInRange } from "@/features/artworks/price-bounds";
 import { canPublishArtwork } from "@/features/policy/engine";
 import { logPolicyDecision } from "@/features/policy/log";
 import { DECLARATION_VERSION } from "@/features/artworks/declaration";
@@ -149,14 +149,20 @@ const artworkSchema = z.object({
     .union([z.enum(ARTWORK_CATEGORIES), z.literal("")])
     .optional()
     .transform((value) => value || null),
-  /** Rupees as typed -> integer paise. Blank = price on request (null). Bible §A4: ₹500 to ₹50,00,000. */
+  /**
+   * Rupees as typed -> integer paise. Blank = price on request (null). Bible
+   * §A4: ₹500 to ₹50,00,000. Only the outer bounds are checked here (₹1 is the
+   * lowest any work can go, and only an admin test listing may, 0139); the
+   * floor that applies to this work is checked by the action, which knows
+   * whether the work is flagged. Nothing in this schema can set that flag.
+   */
   price: z
     .union([z.string(), z.number()])
     .optional()
     .transform((value, ctx) => {
       if (value === undefined || String(value).trim() === "") return null;
       const paise = toPaise(value);
-      if (paise === null || !isArtworkPriceInRange(paise)) {
+      if (paise === null || !isArtworkPriceInRange(paise, true)) {
         ctx.addIssue({ code: "custom", message: ARTWORK_PRICE_RANGE_MESSAGE });
         return z.NEVER;
       }
@@ -179,6 +185,8 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
   const parsed = artworkSchema.safeParse(input);
   if (!parsed.success) return formInvalid(parsed.error);
   const { price, declarationAccepted, ...data } = parsed.data;
+  // A new work is never a test listing, so the normal ₹500 floor applies.
+  if (price !== null && !isArtworkPriceInRange(price)) return formFail(ARTWORK_PRICE_RANGE_MESSAGE, "price");
   if (data.imageUrl && !isOwnAsset(data.imageUrl, "artwall/artwork")) {
     return formFail(
       "That artwork image could not be verified. Please upload it again.",
@@ -262,6 +270,11 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
   const mine = and(eq(artworks.id, id), eq(artworks.userId, userId));
   const [current] = await db.select().from(artworks).where(mine);
   if (!current) return formFail("We couldn't find that artwork.");
+  // 0139: the floor drops to ₹1 only while an admin has this flagged as a test
+  // listing. The artist can price within it but can never set or clear it.
+  if (price !== null && !isArtworkPriceInRange(price, current.isTestListing)) {
+    return formFail(artworkPriceRangeMessage(current.isTestListing), "price");
+  }
 
   // No new upload keeps the image already on the record.
   const imageUrl = data.imageUrl ?? current.imageUrl;
@@ -299,11 +312,15 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
     // that committed after the first look. Only this one row is locked, so it
     // cannot deadlock with checkout's ordered multi-row lock.
     const [locked] = await tx
-      .select({ status: artworks.status, commerceStatus: artworks.commerceStatus })
+      .select({ status: artworks.status, commerceStatus: artworks.commerceStatus, isTestListing: artworks.isTestListing })
       .from(artworks)
       .where(mine)
       .for("update");
     if (!locked) return formFail("We couldn't find that artwork.");
+    // An admin may have cleared the flag since the first look.
+    if (price !== null && !isArtworkPriceInRange(price, locked.isTestListing)) {
+      return formFail(artworkPriceRangeMessage(locked.isTestListing), "price");
+    }
     const availability = await availabilityWrite(id, locked, status, tx);
     if ("refused" in availability) return availability.refused;
     await tx

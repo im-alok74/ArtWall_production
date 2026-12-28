@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
 
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { notTestListing } from "@/features/marketplace/not-test-listing";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collectionArtworks, collections, consignments, curators } from "@/lib/db/schema";
 
@@ -100,7 +101,8 @@ export async function getPublicCuratorProfile(slug: string): Promise<PublicCurat
             ),
             eq(artworks.isPublic, true),
             eq(artistProfiles.published, true),
-            notBlocked
+            notBlocked,
+            notTestListing
           )
         )
         .orderBy(asc(collectionArtworks.position))
@@ -111,7 +113,7 @@ export async function getPublicCuratorProfile(slug: string): Promise<PublicCurat
     .from(consignments)
     .innerJoin(artworks, eq(consignments.artworkId, artworks.id))
     .where(
-      and(eq(consignments.galleryUserId, curator.userId), eq(consignments.status, "active"), eq(artworks.isPublic, true), notBlocked)
+      and(eq(consignments.galleryUserId, curator.userId), eq(consignments.status, "active"), eq(artworks.isPublic, true), notBlocked, notTestListing)
     );
 
   return {

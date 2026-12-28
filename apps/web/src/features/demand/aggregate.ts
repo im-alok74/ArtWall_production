@@ -90,6 +90,9 @@ export async function runDemandAggregation(
         ), 0))::integer as score
       from demand_signals s
       left join demand_weight_versions w on w.effective_to is null
+      -- 0139: a test listing is the team buying its own ₹1 work, not demand.
+      -- Scoring it would put it on Trending and could open an exhibited sale.
+      where not exists (select 1 from artworks t where t.id = s.artwork_id and t.is_test_listing)
       group by s.artwork_id
     )
     insert into demand_aggregates (artwork_id, score, threshold_crossed_at, computed_at)

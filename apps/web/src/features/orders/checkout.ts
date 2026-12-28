@@ -92,6 +92,7 @@ export async function createPendingOrder(
     is_public: boolean;
     seller_published: boolean | null;
     price: number | null;
+    test_listing: boolean;
     exhibition_locked: boolean;
     blocked: boolean;
     seller_verified: boolean;
@@ -100,7 +101,7 @@ export async function createPendingOrder(
     commission_bps: number | null;
   }>(
     `select c.artwork_id, c.curator_user_id, a."userId" as seller_id, a.title, a."imageUrl" as image, a.status,
-            a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
+            a."isPublic" as is_public, p.published as seller_published, a.price_paise as price, a.is_test_listing as test_listing,
             ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified,
             fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
@@ -157,6 +158,8 @@ export async function createPendingOrder(
     curatorUserId: r.curator_user_id,
     // §A15: the facilitator is recorded on the order from the work's active consignment.
     facilitator: facilitatorFromRow(r),
+    // 0139: a seller group of test listings only ships nothing (sellerShippingPaise).
+    testListing: r.test_listing,
   }));
   const groups = groupBySeller(lines, policy.split, settings.flatShippingPaise);
   const totals = checkoutTotals(groups);

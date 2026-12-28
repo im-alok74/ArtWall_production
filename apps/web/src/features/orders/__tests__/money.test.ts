@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkoutTotals, groupBySeller, priceLine, ratioRound, splitRelease } from "@/features/orders/money";
+import { checkoutTotals, groupBySeller, priceLine, ratioRound, sellerShippingPaise, splitRelease } from "@/features/orders/money";
 
 // The seeded cpv_v1: platform 5%, curator 10% (artist is the remainder).
 const SPLIT = { platformBps: 500, artistBps: 8100, curatorBps: 1000, venueBps: 0 };
@@ -165,5 +165,30 @@ describe("§A15 gallery commission (facilitator)", () => {
       expect(s.facilitators.oit_1).toBeLessThanOrEqual(30_000);
     }
     expect(splitRelease({ ...base, remainingPaise: 112_500 }).facilitators.oit_1).toBe(15_000);
+  });
+});
+
+describe("test listing shipping (0139)", () => {
+  const test = (artworkId: string, sellerId: string, price: number) => ({ ...line(artworkId, sellerId, price), testListing: true });
+
+  it("charges no shipping for a seller group of test listings only", () => {
+    const groups = groupBySeller([test("t", "s1", 100)], SPLIT, 25_000);
+    expect(groups[0]).toMatchObject({ subtotalPaise: 100, shippingPaise: 0, totalPaise: 100 });
+    expect(checkoutTotals(groups)).toMatchObject({ shippingPaise: 0, totalPaise: 100 });
+  });
+
+  it("still charges once when a normal work shares the parcel run", () => {
+    const groups = groupBySeller([test("t", "s1", 100), line("n", "s1", 60_000), line("o", "s2", 70_000)], SPLIT, 25_000);
+    const bySeller = Object.fromEntries(groups.map((g) => [g.sellerId, g]));
+    expect(bySeller.s1).toMatchObject({ subtotalPaise: 60_100, shippingPaise: 25_000, totalPaise: 85_100 });
+    expect(bySeller.s2).toMatchObject({ shippingPaise: 25_000 });
+    expect(checkoutTotals(groups)).toMatchObject({ subtotalPaise: 130_100, shippingPaise: 50_000, totalPaise: 180_100 });
+  });
+
+  it("sellerShippingPaise: flat unless every line is a test listing", () => {
+    expect(sellerShippingPaise([{}], 25_000)).toBe(25_000);
+    expect(sellerShippingPaise([{ testListing: false }], 25_000)).toBe(25_000);
+    expect(sellerShippingPaise([{ testListing: true }, { testListing: true }], 25_000)).toBe(0);
+    expect(sellerShippingPaise([{ testListing: true }, {}], 25_000)).toBe(25_000);
   });
 });

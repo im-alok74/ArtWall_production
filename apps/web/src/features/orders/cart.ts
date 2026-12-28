@@ -21,6 +21,7 @@ interface RawCartRow {
   is_public: boolean | null;
   seller_published: boolean | null;
   price: number | null;
+  test_listing: boolean | null;
   held_by: string | null;
   consignment_id: string | null;
   gallery_user_id: string | null;
@@ -42,6 +43,8 @@ export interface CartLineView {
   issueMessage: string | null;
   /** The buyer's own unpaid order that is holding this work, if that is why. */
   heldByOrder: string | null;
+  /** An admin test listing (0139): priced into the cart with no shipping, as checkout does. */
+  testListing: boolean;
 }
 
 export interface CartView {
@@ -74,6 +77,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
   const { rows } = await pool.query<RawCartRow>(
     `select c.artwork_id, c.curator_user_id, a.title, a."imageUrl" as image, a."userId" as seller_id,
             p."displayName" as seller_name, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
+            a.is_test_listing as test_listing,
             ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified,
             ${ownHoldSql("c.artwork_id")} as held_by,
             fac.consignment_id, fac.gallery_user_id, fac.commission_bps
@@ -107,6 +111,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
       issue,
       issueMessage: issue === "reserved" && r.held_by ? OWN_HOLD_MESSAGE : issue ? ISSUE_MESSAGES[issue] : null,
       heldByOrder: issue === "reserved" ? r.held_by : null,
+      testListing: Boolean(r.test_listing),
     };
   });
 
@@ -117,7 +122,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
     const policy = await getOpenCommissionSplit().catch(() => null);
     if (policy) {
       groups = groupBySeller(
-        buyable.map((l) => ({ artworkId: l.artworkId, sellerId: l.sellerId!, unitPricePaise: l.pricePaise!, curatorUserId: l.curatorUserId, facilitator: l.facilitator })),
+        buyable.map((l) => ({ artworkId: l.artworkId, sellerId: l.sellerId!, unitPricePaise: l.pricePaise!, curatorUserId: l.curatorUserId, facilitator: l.facilitator, testListing: l.testListing })),
         policy.split,
         settings.flatShippingPaise
       );

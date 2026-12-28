@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db/index";
 import { artworks, artistProfiles, artTags, coaCertificates, editions, user } from "@/lib/db/schema";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { notTestListing } from "@/features/marketplace/not-test-listing";
 import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { parseInput, readSafely } from "@/features/physical-wall/actions/shared";
 
@@ -148,6 +149,7 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
     // An artist who unpublished their profile is not on the marketplace.
     eq(artistProfiles.published, true),
     notBlocked,
+    notTestListing,
   ];
 
   if (filters.q) {
@@ -275,6 +277,8 @@ async function artworkDetail(id: string) {
       /** Own state domain (0047, Bible §18): never folded into `status`. */
       exhibitionStatus: artworks.exhibitionStatus,
       commerceStatus: artworks.commerceStatus,
+      /** 0139: an admin test listing. Reachable here by its link, labelled, and listed nowhere else. */
+      isTestListing: artworks.isTestListing,
       artistName: artistProfiles.displayName,
       artistHandle: artistProfiles.handle,
       artistBio: artistProfiles.bio,
@@ -355,7 +359,7 @@ async function distinctMediums(): Promise<string[]> {
   const rows = await db
     .selectDistinct({ medium: artworks.medium })
     .from(artworks)
-    .where(and(eq(artworks.isPublic, true), sql`medium is not null`))
+    .where(and(eq(artworks.isPublic, true), notTestListing, sql`medium is not null`))
     .orderBy(artworks.medium)
     .limit(50);
 

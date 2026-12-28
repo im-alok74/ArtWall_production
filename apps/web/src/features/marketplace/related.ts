@@ -4,6 +4,7 @@ import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 
 import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { notTestListing } from "@/features/marketplace/not-test-listing";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks } from "@/lib/db/schema";
 
@@ -43,6 +44,7 @@ export async function relatedArtworks(artworkId: string): Promise<MarketplaceIte
         eq(artworks.status, "available"),
         eq(artistProfiles.published, true),
         notBlocked,
+        notTestListing,
         current.category ? or(sameArtist, eq(artworks.category, current.category)) : sameArtist
       )
     )

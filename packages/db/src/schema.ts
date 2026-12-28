@@ -175,6 +175,13 @@ export const artworks = pgTable("artworks", {
   isSigned: boolean("is_signed").notNull().default(false),
   /** 0102: false = the artist does not want this work exhibited (shows, virtual walls). */
   exhibitionOptIn: boolean("exhibition_opt_in").notNull().default(true),
+  /**
+   * 0139: an admin-flagged test listing. Price may be from ₹1, no shipping is
+   * charged, and the work is left out of every public listing; only its own
+   * page is reachable. Set and cleared by finance/super admins only.
+   */
+  isTestListing: boolean("is_test_listing").notNull().default(false),
+  testListingSetAt: timestamp("test_listing_set_at", { withTimezone: true }),
   // search_tsv: generated tsvector owned by Postgres (0018), deliberately not
   // modelled so select() on artworks doesn't ship it. Query it in raw SQL.
   createdAt: timestamp("createdAt").notNull().defaultNow(),

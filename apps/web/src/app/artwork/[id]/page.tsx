@@ -70,6 +70,8 @@ export async function generateMetadata({
     title,
     description,
     alternates: { canonical },
+    // 0139: a test listing is opened by its link only; keep it out of search engines too.
+    ...(artwork.isTestListing ? { robots: { index: false, follow: false } } : {}),
     openGraph: {
       type: "article",
       title,
@@ -205,6 +207,12 @@ export default async function ArtworkDetailPage({
           </div>
 
           <h1 className="text-display font-heading mt-2">{artwork.title}</h1>
+
+          {artwork.isTestListing && (
+            <p className="mt-3 inline-flex rounded-sm border border-amber-300 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">
+              Test listing: set up by the ArtWall team to test a purchase. Not shown in the marketplace.
+            </p>
+          )}
 
           {artwork.pricePaise != null && (
             <p className="mt-4 text-xl font-medium">{formatINR(artwork.pricePaise)}</p>

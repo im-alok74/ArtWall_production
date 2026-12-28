@@ -25,6 +25,8 @@ export interface CartLine {
    * share, so the artist never pays two commissions on one sale.
    */
   facilitator?: { userId: string; consignmentId: string; bps: number } | null;
+  /** An admin test listing (0139): ships nothing, so it adds no shipping charge. */
+  testListing?: boolean;
 }
 
 export interface PricedLine extends CartLine {
@@ -64,6 +66,17 @@ export function priceLine(line: CartLine, split: CommissionSplitBps): PricedLine
   return { ...line, curatorUserId, platformFeePaise: platformPaise, curatorFeePaise: curatorVenuePaise, facilitatorFeePaise, sellerNetPaise };
 }
 
+/**
+ * Shipping for one seller's parcel run: the flat charge, unless every work in
+ * it is a test listing (0139), which nothing is posted for. One normal work in
+ * the group is enough to charge it, so a test listing never makes a real
+ * delivery free.
+ */
+export function sellerShippingPaise(lines: readonly Pick<CartLine, "testListing">[], shippingPerSellerPaise: number): number {
+  assertPaise(shippingPerSellerPaise);
+  return lines.some((l) => !l.testListing) ? shippingPerSellerPaise : 0;
+}
+
 /** One sub-order per seller; shipping is charged once per seller (one parcel run), not per work. */
 export function groupBySeller(lines: CartLine[], split: CommissionSplitBps, shippingPerSellerPaise: number): SellerGroup[] {
   assertPaise(shippingPerSellerPaise);
@@ -75,12 +88,13 @@ export function groupBySeller(lines: CartLine[], split: CommissionSplitBps, ship
   return [...bySeller.entries()].map(([sellerId, priced]) => {
     const sum = (pick: (l: PricedLine) => number) => priced.reduce((acc, l) => acc + pick(l), 0);
     const subtotalPaise = sum((l) => l.unitPricePaise);
+    const shippingPaise = sellerShippingPaise(priced, shippingPerSellerPaise);
     return {
       sellerId,
       lines: priced,
       subtotalPaise,
-      shippingPaise: shippingPerSellerPaise,
-      totalPaise: subtotalPaise + shippingPerSellerPaise,
+      shippingPaise,
+      totalPaise: subtotalPaise + shippingPaise,
       platformFeePaise: sum((l) => l.platformFeePaise),
       curatorFeePaise: sum((l) => l.curatorFeePaise),
       facilitatorFeePaise: sum((l) => l.facilitatorFeePaise),

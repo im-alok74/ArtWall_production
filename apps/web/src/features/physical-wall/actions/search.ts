@@ -34,7 +34,7 @@ export async function searchArtworks(
          where bs.artwork_id = a.id and b.status in ('paid', 'completed', 'live')
          limit 1
        )
-       where a.status = 'available' and a."isPublic" = true
+       where a.status = 'available' and a."isPublic" = true and not a.is_test_listing
        and a.search_tsv @@ plainto_tsquery('english', $1)
        order by ts_rank(a.search_tsv, plainto_tsquery('english', $1)) desc
        limit 50`,
