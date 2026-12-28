@@ -6,6 +6,7 @@ import { getPayableOffer } from "@/features/offers/pay";
 import { requireBuyerPage } from "@/features/orders/authorize";
 import { loadCart } from "@/features/orders/cart";
 import { CheckoutForm } from "@/features/orders/components/checkout-form";
+import { PAYMENT_HOLD_COPY } from "@/features/orders/payment-hold-copy";
 import { formatINR } from "@/features/physical-wall/money";
 import { loadTrustDimensionLevels } from "@/features/policy/trust";
 import { TrustPanel } from "@/features/policy/trust-panel";
@@ -48,7 +49,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
             <span>Total</span>
             <span>{formatINR(offer.amountPaise + offer.shippingPaise)}</span>
           </p>
-          <p className="text-ink-muted mt-2 text-xs">Pay by {offer.payUntil.toLocaleString("en-IN")}. Your payment is held in escrow until you confirm delivery.</p>
+          <p className="text-ink-muted mt-2 text-xs">Pay by {offer.payUntil.toLocaleString("en-IN")}. {PAYMENT_HOLD_COPY.offerCheckout}</p>
         </section>
         <LineTrust artworkId={offer.artworkId} title={offer.title} />
         <CheckoutForm prefillName={buyer.name} prefillEmail={buyer.email} offerId={offerId} />
@@ -87,7 +88,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
           </p>
         )}
         <p className="text-ink-muted mt-2 text-xs">
-          Your payment is held in escrow and released to each artist only after you confirm delivery (or after the dispute window).{" "}
+          {PAYMENT_HOLD_COPY.cartCheckout}{" "}
           <Link href="/cart" className="underline">
             {only ? "View your whole cart" : "Edit cart"}
           </Link>

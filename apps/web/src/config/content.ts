@@ -99,17 +99,17 @@ export const services: readonly Service[] = [
     title: "Art Marketplace",
     summary: "10% commission, against an industry standard of 40–60%.",
     detail:
-      "Escrow through Razorpay and smart contracts. A 72-hour inspection window. EMI, Art-on-Rent from ₹500 a month, and a 15% student discount. Secondary market at a 5% fee.",
+      "Payment through Razorpay, held until delivery is confirmed, with the sale recorded on-chain. A 72-hour inspection window. EMI, Art-on-Rent from ₹500 a month, and a 15% student discount. Resale at a 2.5% platform fee plus the artist's royalty.",
     image: marketplaceImage,
     imageAlt:
-      "A sale moving through escrow to a 72-hour inspection window before the artist is paid, at a tenth of the usual commission.",
+      "A sale whose payment is held through a 72-hour inspection window before the artist is paid, at a tenth of the usual commission.",
   },
   {
     number: "05",
     title: "Nine-Layer Anti-Fraud Engine",
     summary: "Nine independent checks between a forgery and a collector.",
     detail:
-      "Identity, CNN image comparison, NFC binding, blockchain record, escrow, behavioural ML, payment screening, community reporting and human review. Designed for a 99%+ block rate and under 2% disputes.",
+      "Identity, CNN image comparison, NFC binding, blockchain record, payment hold until delivery, behavioural ML, payment screening, community reporting and human review. Designed for a 99%+ block rate and under 2% disputes.",
     image: antiFraudImage,
     imageAlt:
       "Nine independent checks stacked between a forgery and a collector, from identity and image comparison through to human review.",
@@ -157,7 +157,7 @@ export const howItWorks: readonly Step[] = [
     number: "04",
     title: "Sell with trust",
     detail:
-      "Demand-Triggered Sale gathers verified buyer interest until it crosses your threshold, and the work unlocks. 10% commission, Razorpay escrow, a 72-hour inspection window, EMI and Art-on-Rent for buyers.",
+      "Demand-Triggered Sale gathers verified buyer interest until it crosses your threshold, and the work unlocks. 10% commission, payment held until delivery, a 72-hour inspection window, EMI and Art-on-Rent for buyers.",
   },
   {
     number: "05",
@@ -215,7 +215,7 @@ export const audiences: readonly Audience[] = [
       "A 72-hour inspection window, with AI image comparison on delivery",
       "A complete price history, built from demand signals and provenance records",
       "EMI over 3, 6 or 12 months, Art-on-Rent from ₹500 a month, and a 15% student discount",
-      "Escrow through Razorpay (RBI-licensed) and smart contracts",
+      "Payment through Razorpay (RBI-licensed), held until delivery is confirmed",
     ],
     cta: { label: "Start collecting", href: "/artists" },
   },
@@ -260,10 +260,10 @@ export const painStages: readonly PainStage[] = [
   },
   {
     stage: "Sell",
-    problem: "40–60% commission, and no escrow",
+    problem: "40–60% commission, and no protection for the payment",
     fixes: [
       "Artists keep 90%, the platform takes 10%",
-      "Razorpay and smart-contract escrow, with a 72-hour inspection window",
+      "Payment held until delivery, with a 72-hour inspection window",
       "Indexed artist pages, QR traffic, and a reputation the artist can take with them",
     ],
   },
@@ -295,7 +295,7 @@ export const competitorDomains = [
   "Provenance",
   "NFC",
   "Anti-fraud",
-  "Escrow",
+  "Payment hold",
   "Royalty",
 ] as const;
 

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { PAYMENT_HOLD_COPY } from "@/features/orders/payment-hold-copy";
 import { newId } from "@/features/physical-wall/actions/shared";
 import { getSql } from "@/lib/db";
 
@@ -79,7 +80,7 @@ export const TEMPLATES = {
     subject: `Order ${d.orderNumber} confirmed`,
     body: `Hi ${d.name},
 
-Payment of ${inr(d.totalPaise)} received for order ${d.orderNumber}. Each artist now has a chance to accept and ship their work; your payment is held in escrow until you receive it.${SIGN_OFF}`,
+Payment of ${inr(d.totalPaise)} received for order ${d.orderNumber}. Each artist now has a chance to accept and ship their work; ${PAYMENT_HOLD_COPY.orderConfirmedEmail}${SIGN_OFF}`,
   }),
   "order.new_for_seller": (d: { name: string; orderNumber: string; totalPaise: number; acceptBy: string }) => ({
     subject: `New order ${d.orderNumber}: accept it by ${when(d.acceptBy)}`,
