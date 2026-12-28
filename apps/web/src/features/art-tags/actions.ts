@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { eq, and, desc, inArray, sql } from "drizzle-orm";
+import { eq, and, desc, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 
@@ -361,8 +361,6 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
   if (!tag) return { status: "not_found" };
   if (tag.bindingStatus === "revoked") return { status: "not_found" };
 
-  let verifiedCounter: number | null = null;
-
   if (tag.tagType === "nfc") {
     // BC-3.09: an NFC tag requires a real SUN message — no picc_data/cmac
     // means this is not a genuine scan of the chip (e.g. someone copied the
@@ -383,7 +381,27 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
       // bad CMAC, replay, or malformed — never treated as a successful scan
       return { status: "unverified", reason: verdict.reason === "bad_cmac" ? "bad_signature" : verdict.reason };
     }
-    verifiedCounter = verdict.readCounter;
+    // BC-3.09: the UID inside picc_data is the chip's own claim of identity. It must be this
+    // row's chip; a message that decrypts and verifies but names another UID is not a scan of
+    // this tag.
+    if (verdict.uid !== normaliseNfcUid(tag.tagUid)) {
+      return { status: "unverified", reason: "bad_signature" };
+    }
+    // BC-3.09 anti-replay: claim the counter in one conditional write. Reading the high-water
+    // mark above and writing it later let two requests carrying the same SUN message both pass;
+    // here only the first one gets a row back, the second is a replay. This runs before the
+    // per-IP limit below so the mark always advances, counted scan or not.
+    const claimed = await db
+      .update(artTags)
+      .set({ sunCounterLastSeen: verdict.readCounter })
+      .where(
+        and(
+          eq(artTags.id, tag.id),
+          or(isNull(artTags.sunCounterLastSeen), lt(artTags.sunCounterLastSeen, verdict.readCounter)),
+        ),
+      )
+      .returning({ id: artTags.id });
+    if (claimed.length === 0) return { status: "unverified", reason: "replay" };
   } else {
     // BC-3.11: tagUid for a 'qr' tag is the server-signed token itself.
     const verdict = verifyQrToken(tagUid);
@@ -406,17 +424,6 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
     await db
       .update(artTags)
       .set({ scanCount: sql`scan_count + 1` })
-      .where(eq(artTags.id, tag.id));
-  }
-
-  // BC-3.09: persist the verified SUN counter on every successful
-  // verification (not just the rate-limited/"counted" scans above) — the
-  // anti-replay guarantee depends on this always advancing, independent of
-  // whether this particular scan bumped the user-facing scan_count.
-  if (verifiedCounter !== null) {
-    await db
-      .update(artTags)
-      .set({ sunCounterLastSeen: verifiedCounter })
       .where(eq(artTags.id, tag.id));
   }
 
