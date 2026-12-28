@@ -13,6 +13,15 @@ export interface CspOptions {
 const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/i;
 
 // Third parties the app really talks to: Razorpay checkout, Cloudinary, WalletConnect/wagmi, Base RPC.
+//
+// MetaMask: on a phone browser RainbowKit's MetaMask option goes through the
+// MetaMask SDK (wagmi's metaMask connector), which relays to the MetaMask app
+// over a socket.io websocket on its own server. The locked @metamask/sdk 0.33.1
+// hardcodes that server as DEFAULT_SERVER_URL in its communication layer, with
+// the websocket transport only, so both the https and wss forms are needed.
+// Without them mobile MetaMask cannot connect. One exact host, no wildcard.
+const METAMASK_SDK_RELAY = "metamask-sdk.api.cx.metamask.io";
+
 const CONNECT = [
   "'self'",
   "https://api.cloudinary.com",
@@ -28,6 +37,8 @@ const CONNECT = [
   "wss://*.reown.com",
   "https://*.web3modal.org",
   "https://*.web3modal.com",
+  `https://${METAMASK_SDK_RELAY}`,
+  `wss://${METAMASK_SDK_RELAY}`,
   "https://sepolia.base.org",
   "https://mainnet.base.org",
 ].join(" ");
