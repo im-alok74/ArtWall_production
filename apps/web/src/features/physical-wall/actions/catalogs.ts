@@ -3,7 +3,7 @@
 import { updateTag } from "next/cache";
 
 import { recordAudit } from "@/features/physical-wall/audit";
-import { requireRole } from "@/features/physical-wall/authorize";
+import { FINANCE_TEAM, requireAnyAdminRole } from "@/features/physical-wall/authorize";
 import { BP, toPaise } from "@/features/physical-wall/money";
 import {
   addonSchema,
@@ -51,7 +51,7 @@ export async function upsertSize(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
 
     const parsed = sizeSchema.safeParse({
       id: formData.get("id") || undefined,
@@ -109,7 +109,7 @@ export async function upsertSlotType(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
 
     const parsed = slotTypeSchema.safeParse({
       id: formData.get("id") || undefined,
@@ -159,7 +159,7 @@ export async function upsertAddon(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
 
     const parsed = addonSchema.safeParse({
       id: formData.get("id") || undefined,
@@ -220,7 +220,7 @@ export async function setRefundPolicy(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
 
     const parsed = refundPolicySchema.safeParse({
       percentage: formData.get("percentage"),
@@ -260,7 +260,7 @@ export async function updateSettings(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
 
     const parsed = settingsSchema.safeParse({
       holdMinutes: formData.get("holdMinutes"),

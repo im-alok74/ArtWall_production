@@ -27,6 +27,8 @@ import {
 import { features } from "@/config/site";
 import {
   BIBLE_ROLES,
+  BOOKING_DESK_TEAM,
+  FINANCE_TEAM,
   listOwnAdminRoles,
   requireRolePage,
   type AdminRoleName,
@@ -64,10 +66,10 @@ const ITEMS: {
     roles: ["venue_admin"],
   },
   { href: "/physical-wall/admin/calendar", label: "Calendar", icon: CalendarDays },
-  { href: "/physical-wall/admin/bookings", label: "Bookings", icon: FileText },
+  { href: "/physical-wall/admin/bookings", label: "Bookings", icon: FileText, roles: BOOKING_DESK_TEAM },
   { href: "/physical-wall/admin/queue", label: "Queue", icon: Users },
-  { href: "/physical-wall/admin/catalogs", label: "Pricing", icon: Wallet },
-  { href: "/physical-wall/admin/ledger", label: "Ledger", icon: ClipboardCheck },
+  { href: "/physical-wall/admin/catalogs", label: "Pricing", icon: Wallet, roles: FINANCE_TEAM },
+  { href: "/physical-wall/admin/ledger", label: "Ledger", icon: ClipboardCheck, roles: FINANCE_TEAM },
   { href: "/physical-wall/admin/revenue", label: "Revenue", icon: IndianRupee },
   { href: "/physical-wall/admin/moderation", label: "Moderation", icon: ImageIcon },
   { href: "/physical-wall/admin/grievances", label: "Grievances", icon: MessageSquareWarning },

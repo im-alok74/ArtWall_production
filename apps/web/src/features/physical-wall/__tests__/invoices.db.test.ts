@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeBooking, makeSlots, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeAdmin, makeBooking, makeSlots, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 
 vi.mock("@/features/physical-wall/razorpay", async (orig) => ({
   ...(await orig<object>()),
@@ -39,7 +39,7 @@ const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkat
 
 describe("GST invoices (BE-1.06 / 1.07 / 2.04)", () => {
   it("paid booking → intra-state CGST+SGST at the venue, odd paisa split, sequential number", async () => {
-    const admin = await makeUser("admin");
+    const admin = await makeAdmin("finance_admin");
     const artist = await makeUser();
     const bk = await paid(artist.id);
     actAs(admin);
@@ -60,7 +60,7 @@ describe("GST invoices (BE-1.06 / 1.07 / 2.04)", () => {
   });
 
   it("an out-of-state B2B GSTIN is printed but does not switch to IGST (s.12(3))", async () => {
-    const admin = await makeUser("admin");
+    const admin = await makeAdmin("finance_admin");
     const bk = await paid((await makeUser()).id);
     actAs(admin);
     expect((await generateInvoice({ status: "idle" } as never, invoiceForm(bk, "27AAPFU0939F1ZV"))).status).toBe("ok");
@@ -85,7 +85,7 @@ describe("GST invoices (BE-1.06 / 1.07 / 2.04)", () => {
   });
 
   it("rejects a malformed GSTIN, a non-admin, and a refunded booking", async () => {
-    const admin = await makeUser("admin");
+    const admin = await makeAdmin("finance_admin");
     const artist = await makeUser();
     const bk = await paid(artist.id);
     actAs(admin);
@@ -103,7 +103,7 @@ describe("GST invoices (BE-1.06 / 1.07 / 2.04)", () => {
 
 describe("invoice numbering: sequential, unique, gap-free (BE-2.04 / 2.05)", () => {
   it("six concurrent generations get six distinct numbers with no gap between them", async () => {
-    const admin = await makeUser("admin");
+    const admin = await makeAdmin("finance_admin");
     const artist = await makeUser();
     const bookings = await Promise.all(Array.from({ length: 6 }, () => paid(artist.id, 11800)));
     actAs(admin);

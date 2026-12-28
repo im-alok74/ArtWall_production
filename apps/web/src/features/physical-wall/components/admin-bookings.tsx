@@ -25,9 +25,12 @@ import type { BookingDetail } from "@/features/physical-wall/types";
 export function AdminBookings({
   bookings,
   paymentsEnabled,
+  canRecordPayment,
 }: {
   bookings: BookingDetail[];
   paymentsEnabled: boolean;
+  /** Finance (or Super Admin) only; markBookingPaid checks the same on the server. */
+  canRecordPayment: boolean;
 }) {
   if (bookings.length === 0) {
     return (
@@ -41,7 +44,11 @@ export function AdminBookings({
     <ul className="flex flex-col gap-4">
       {bookings.map((booking) => (
         <li key={booking.id}>
-          <BookingRow booking={booking} paymentsEnabled={paymentsEnabled} />
+          <BookingRow
+            booking={booking}
+            paymentsEnabled={paymentsEnabled}
+            canRecordPayment={canRecordPayment}
+          />
         </li>
       ))}
     </ul>
@@ -51,9 +58,11 @@ export function AdminBookings({
 function BookingRow({
   booking,
   paymentsEnabled,
+  canRecordPayment,
 }: {
   booking: BookingDetail;
   paymentsEnabled: boolean;
+  canRecordPayment: boolean;
 }) {
   const [payState, payAction] = useActionState(markBookingPaid, IDLE);
   const [releaseState, releaseAction] = useActionState(forceRelease, IDLE);
@@ -86,7 +95,7 @@ function BookingRow({
       </div>
 
       <div className="mt-5 flex flex-wrap gap-6">
-        {booking.status === "held" && (
+        {booking.status === "held" && canRecordPayment && (
           <form action={payAction} className="flex flex-col gap-3">
             <input type="hidden" name="bookingId" value={booking.id} />
             <Field label="Offline payment method" htmlFor={`method-${booking.id}`}>

@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 
-import { requireRole } from "@/features/physical-wall/authorize";
+import { FINANCE_TEAM, requireAnyAdminRole, requireRole } from "@/features/physical-wall/authorize";
 import {
   createOrder,
   fetchOrder,
@@ -113,7 +113,8 @@ export async function markBookingPaid(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    // Recording money is Finance's job (Bible §24/§61), not any admin's.
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
     const { bookingId, method, note } = formInput(
       z.object({
         bookingId: z.string({ error: "Which booking?" }).min(1, "Which booking?").max(64),

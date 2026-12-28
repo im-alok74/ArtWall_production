@@ -3,7 +3,7 @@
 import { z } from "zod";
 
 import { recordAuditIn } from "@/features/physical-wall/audit";
-import { getActor, hasRole, requireRole } from "@/features/physical-wall/authorize";
+import { FINANCE_TEAM, getActor, hasRole, requireAnyAdminRole } from "@/features/physical-wall/authorize";
 import { formatINR } from "@/features/physical-wall/money";
 import {
   fiscalYear,
@@ -64,7 +64,7 @@ export async function generateInvoice(
       customerGstin: formData.get("customerGstin") || undefined,
     });
     if (!parsed.success) return fail(firstIssue(parsed.error));
-    const actor = await requireRole("admin");
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
     const { bookingId } = parsed.data;
     const customerGstin = normaliseCustomerGstin(parsed.data.customerGstin);
 
