@@ -4,6 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { resolveTagScan } from "@/features/art-tags/actions";
+import { ScanBuyPanel } from "@/features/marketplace/components/scan-buy-panel";
+import { loadScanLanding } from "@/features/marketplace/load-scan-landing";
 
 // Scan landing pages: not for search indexes, and never prerendered (every
 // render may count a scan).
@@ -74,6 +76,9 @@ export default async function TagPage({
   }
 
   const { artwork } = result;
+  // Bible rule 37: a scan should lead somewhere a buyer can act. Null when the
+  // work has no public artwork page, and then nothing extra is drawn.
+  const landing = await loadScanLanding(artwork.id, result.tagId);
 
   return (
     <div className="mx-auto max-w-lg px-6 py-16">
@@ -112,6 +117,7 @@ export default async function TagPage({
           </div>
         )}
       </dl>
+      {landing && <ScanBuyPanel landing={landing} />}
     </div>
   );
 }

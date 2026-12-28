@@ -17,6 +17,7 @@ import { getArtworkDetail } from "@/features/marketplace/actions";
 import { relatedArtworks } from "@/features/marketplace/related";
 import { ArtworkTabs } from "@/features/marketplace/artwork-tabs";
 import { ArtworkViewer } from "@/features/marketplace/artwork-viewer";
+import { askingPriceLabel } from "@/features/marketplace/price-label";
 import { purchasability } from "@/features/marketplace/purchasable";
 import { loadDemandStatus } from "@/features/demand/aggregate";
 import { DemandMeter } from "@/features/demand/demand-meter";
@@ -31,7 +32,6 @@ import { ReportButton } from "@/features/reports/report-button";
 import { SocialBar } from "@/features/social/social-bar";
 import { findOwnHold } from "@/features/orders/cart";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
-import { formatINR } from "@/features/physical-wall/money";
 import { isCertifiedStatus, loadTrustDimensionLevels } from "@/features/policy/trust";
 import { TrustPanel } from "@/features/policy/trust-panel";
 import { auth } from "@/lib/auth";
@@ -172,6 +172,8 @@ export default async function ArtworkDetailPage({
   // Phase 1 adds `next` as an alias for it, so this keeps working either way.
   const signInHref = `/sign-in?callbackUrl=${encodeURIComponent(`/artwork/${artwork.id}`)}`;
 
+  // The scan landings print the price through the same helper (rule 37 panel).
+  const priceLabel = askingPriceLabel(artwork.pricePaise);
   const images = [artwork.imageUrl].filter((url): url is string => Boolean(url));
   const linkedTag = artwork.tags[0] ?? null;
   const artistVerified = trustLevels.artistVerificationStatus === "approved";
@@ -206,9 +208,7 @@ export default async function ArtworkDetailPage({
 
           <h1 className="text-display font-heading mt-2">{artwork.title}</h1>
 
-          {artwork.pricePaise != null && (
-            <p className="mt-4 text-xl font-medium">{formatINR(artwork.pricePaise)}</p>
-          )}
+          {priceLabel && <p className="mt-4 text-xl font-medium">{priceLabel}</p>}
 
           <DemandMeter label={demandStatus.label} />
 
