@@ -167,6 +167,15 @@ export interface LiveArtwork {
   qrToken: string | null;
 }
 
+/**
+ * One work's public wall page (F22). `slotLabel` is empty when the work is not
+ * hanging now; `wasHung` then tells "came down from the wall" apart from
+ * "never went up" (a booked or unbooked work whose QR still lands here).
+ */
+export interface PublicWallArtwork extends LiveArtwork {
+  wasHung: boolean;
+}
+
 export interface UgcSubmission {
   id: string;
   artworkId: string | null;

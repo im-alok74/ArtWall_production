@@ -4,6 +4,7 @@ import type { SlotState } from "@/features/physical-wall/state-machine";
 import type {
   GridConfig,
   LiveArtwork,
+  PublicWallArtwork,
   SlotWithCatalog,
 } from "@/features/physical-wall/types";
 import { getSql } from "@/lib/db";
@@ -263,10 +264,20 @@ export async function listLiveArtworks(): Promise<LiveArtwork[]> {
  * Resolves whether or not the piece is still hanging: an ended work returns
  * with `slotLabel` empty rather than nothing at all, so the page can render an
  * archived state instead of a 404 and the printed QR keeps working forever.
+ *
+ * `wasHung` is true once any booking slot holding this work went live. Only
+ * verifyAndGoLive puts a slot live, and it verifies that slot's check-in in
+ * the same transaction, so a verified check-in is the record that the work
+ * really hung. Without one the work never went up, and the page must not call
+ * it archived.
+ *
+ * Only a paid or completed booking can put the work in a live slot: an unpaid
+ * or cancelled booking on a slot that is now live for someone else is not
+ * this work hanging. The live row sorts first, then the newest booking.
  */
 export async function getPublicArtwork(
   artworkId: string
-): Promise<LiveArtwork | null> {
+): Promise<PublicWallArtwork | null> {
   try {
     const sql = getSql();
     const rows = (await sql`
@@ -275,19 +286,24 @@ export async function getPublicArtwork(
              u.name as artist_name,
              p.handle as artist_handle, p.location as artist_city,
              coalesce(s.label, '') as slot_label,
-             coalesce(b.end_date::text, '') as end_date
+             coalesce(b.end_date::text, '') as end_date,
+             (s.id is not null or exists (
+               select 1 from pw_checkins c
+               join pw_booking_slots x on x.booking_id = c.booking_id and x.slot_id = c.slot_id
+               where x.artwork_id = a.id and c.status = 'verified'
+             )) as was_hung
       from artworks a
       join "user" u on u.id = a."userId"
       left join artist_profiles p on p."userId" = a."userId"
       left join pw_booking_slots bs on bs.artwork_id = a.id
       left join pw_bookings b on b.id = bs.booking_id and b.status in ('paid', 'completed')
-      left join pw_slots s on s.id = bs.slot_id and s.state = 'live'
+      left join pw_slots s on s.id = bs.slot_id and s.state = 'live' and b.id is not null
       where a.id = ${artworkId} and a."isPublic" = true
-      order by b.created_at desc
+      order by (s.id is not null) desc, b.created_at desc nulls last
       limit 1
     `) as Record<string, unknown>[];
 
-    return rows.length > 0 ? toLiveArtwork(rows[0]) : null;
+    return rows.length > 0 ? { ...toLiveArtwork(rows[0]), wasHung: rows[0].was_hung === true } : null;
   } catch (error) {
     console.error("[physical-wall] Could not read artwork", error);
     return null;

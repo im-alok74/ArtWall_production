@@ -4,12 +4,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { siteConfig } from "@/config/site";
+import { ScanBuyPanel } from "@/features/marketplace/components/scan-buy-panel";
+import { loadScanLanding } from "@/features/marketplace/load-scan-landing";
 import { ArtworkActions } from "@/features/physical-wall/components/artwork-actions";
 import {
   countScans,
   getPublicArtwork,
   getReactionCounts,
 } from "@/features/physical-wall/data/wall";
+import { wallStatusCopy } from "@/features/physical-wall/wall-status";
 import { JsonLd } from "@/components/seo/json-ld";
 
 export const revalidate = 60;
@@ -59,11 +62,16 @@ export default async function ArtworkPage({
   const work = await getPublicArtwork(id);
   if (!work) notFound();
 
-  const [scans, reactions] = await Promise.all([
+  // Bible rule 37: the wall QR is a sales surface too. The panel links to the
+  // artwork page (price, Buy now, offers, provenance) and is null when that
+  // page does not exist for this work, so nothing extra is drawn then.
+  const [scans, reactions, landing] = await Promise.all([
     countScans(id),
     getReactionCounts(id),
+    loadScanLanding(id),
   ]);
   const isHanging = work.slotLabel !== "";
+  const status = wallStatusCopy(work);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -101,15 +109,9 @@ export default async function ArtworkPage({
           </div>
 
           <div>
-            {isHanging ? (
-              <p className="text-signal text-eyebrow">
-                On the wall · slot {work.slotLabel}
-              </p>
-            ) : (
-              <p className="text-ink-muted text-eyebrow">
-                No longer on the wall
-              </p>
-            )}
+            <p className={`${isHanging ? "text-signal" : "text-ink-muted"} text-eyebrow`}>
+              {status.eyebrow}
+            </p>
 
             <h1 className="font-heading text-display mt-3 text-balance">
               {work.title}
@@ -136,7 +138,7 @@ export default async function ArtworkPage({
               {[
                 ["Medium", work.medium],
                 ["Year", work.year ? String(work.year) : null],
-                ["Position", isHanging ? `Slot ${work.slotLabel}` : "Archived"],
+                ["Position", status.position],
                 ["Until", isHanging && work.endDate ? work.endDate : "—"],
               ]
                 .filter(([, value]) => value)
@@ -154,6 +156,8 @@ export default async function ArtworkPage({
               <p className="mt-6 text-base leading-7">{work.description}</p>
             )}
 
+            {landing && <ScanBuyPanel landing={landing} />}
+
             <div className="mt-8">
               <ArtworkActions
                 artworkId={id}
@@ -164,7 +168,7 @@ export default async function ArtworkPage({
               />
             </div>
 
-            {!isHanging && (
+            {status.cameDown && (
               <p className="border-hairline text-ink-muted mt-6 rounded-md border border-dashed p-4 text-sm leading-6">
                 This work has come down from the wall. The page stays put so the
                 link — and the label, if you are holding one — keeps working.
