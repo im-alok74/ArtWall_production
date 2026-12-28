@@ -8,6 +8,7 @@ import {
   getSettings,
   listAddons,
 } from "@/features/physical-wall/data/catalogs";
+import { getCommissionTerms, royaltiesFor } from "@/features/physical-wall/data/sale-terms";
 import { getActiveGrid, listSlots } from "@/features/physical-wall/data/wall";
 import { releaseLapsedHolds } from "@/features/physical-wall/expiry";
 import { listBookableWallosHierarchy } from "@/features/wallos/actions";
@@ -64,14 +65,26 @@ export default async function BookPage() {
     );
   }
 
-  const [slots, addons, artworks, settings, policy, hierarchy] = await Promise.all([
+  const [slots, addons, ownArtworks, settings, policy, hierarchy, commission] = await Promise.all([
     listSlots(grid.id),
     listAddons(),
     listOwnArtworks(actor.id),
     getSettings(),
     getCurrentRefundPolicy(),
     listBookableWallosHierarchy(),
+    // The agreement's sale clause reads these (§A15, §91), never a literal.
+    getCommissionTerms(),
   ]);
+
+  // Each work's own resale royalty (§A2), so the agreement preview names it.
+  const royalties = await royaltiesFor(
+    ownArtworks.map((artwork) => artwork.id),
+    commission?.defaultRoyaltyBps ?? 0
+  );
+  const artworks = ownArtworks.map((artwork) => ({
+    ...artwork,
+    royaltyBps: royalties.get(artwork.id) ?? commission?.defaultRoyaltyBps ?? 0,
+  }));
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -96,7 +109,9 @@ export default async function BookPage() {
           today={today}
           venueName="Ric Platter, Jaipur"
           refundPercentage={policy?.percentage ?? null}
+          refundPolicyVersion={policy?.version ?? null}
           gstRatePct={settings.gstRateBp / 100}
+          commission={commission}
           hierarchy={hierarchy}
         />
       </div>

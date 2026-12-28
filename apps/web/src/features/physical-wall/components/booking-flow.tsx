@@ -16,6 +16,12 @@ import {
   reserveBooking,
 } from "@/features/physical-wall/actions/booking";
 import {
+  ARTWALL_GSTIN,
+  type BookingTerms,
+  type CommissionTerms,
+} from "@/features/physical-wall/agreement";
+import { AgreementStep } from "@/features/physical-wall/components/agreement-step";
+import {
   Field,
   FormStatus,
   inputClass,
@@ -55,6 +61,8 @@ import type { Addon, SlotWithCatalog } from "@/features/physical-wall/types";
 interface Artwork {
   id: string;
   title: string;
+  /** The work's own resale royalty (0110), or the policy default (§A2). */
+  royaltyBps: number;
 }
 
 const STEPS = ["Slots", "Dates", "Artwork", "Add-ons", "Agreement"] as const;
@@ -68,7 +76,9 @@ export function BookingFlow({
   today,
   venueName,
   refundPercentage,
+  refundPolicyVersion,
   gstRatePct,
+  commission,
   hierarchy,
 }: {
   slots: SlotWithCatalog[];
@@ -79,7 +89,11 @@ export function BookingFlow({
   today: string;
   venueName: string;
   refundPercentage: number | null;
+  refundPolicyVersion: number | null;
   gstRatePct: number;
+  /** The sale terms the agreement states, from the open commission policy
+   *  (§A15). Null when none is in force: the agreement then says so. */
+  commission: CommissionTerms | null;
   /** FE-3.13: the WallOS hierarchy, for the venue/wall/slot picker alongside
    *  the flat grid. Empty when nothing is linked yet (see that component's
    *  own empty state) — never blocks the grid, which still works either way. */
@@ -96,6 +110,7 @@ export function BookingFlow({
   const [slotArtworks, setSlotArtworks] = useState<Record<string, string>>({});
   const [agreed, setAgreed] = useState(false);
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [quotedEndDate, setQuotedEndDate] = useState<string | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [pricing, startPricing] = useTransition();
 
@@ -129,6 +144,7 @@ export function BookingFlow({
       if (cancelled) return;
       if (result.ok) {
         setQuote(result.quote);
+        setQuotedEndDate(result.endDate);
         setQuoteError(null);
       } else {
         setQuote(null);
@@ -177,6 +193,32 @@ export function BookingFlow({
       />
     );
   }
+
+  // One entry per work hung on this booking, with its own royalty.
+  const chosenWorks = artworks.filter((artwork) =>
+    selected.some((slotId) => slotArtworks[slotId] === artwork.id)
+  );
+  const agreementTerms: BookingTerms = {
+    venueName,
+    slotLabels: chosenSlots.map((slot) => slot.label),
+    startDate,
+    endDate: (shownQuote && quotedEndDate) || "—",
+    durationDays,
+    totalPaise: shownQuote?.totalPaise ?? null,
+    gstRatePct,
+    refundPercentage,
+    refundPolicyVersion,
+    gstin: ARTWALL_GSTIN,
+    sale: commission
+      ? {
+          ...commission,
+          works: chosenWorks.map((artwork) => ({
+            title: artwork.title,
+            royaltyBps: artwork.royaltyBps,
+          })),
+        }
+      : null,
+  };
 
   const canContinue =
     step === 1 ? selected.length > 0 : step === 5 ? agreed : true;
@@ -422,67 +464,12 @@ export function BookingFlow({
           )}
 
           {step === 5 && (
-            <section>
-              <h2 ref={headingRef} tabIndex={-1} className="font-heading text-section focus:outline-none">
-                The exhibition agreement
-              </h2>
-              <p className="text-ink-muted mt-2 text-sm leading-6">
-                Generated from this booking. Read it — the version you tick is
-                the version that governs, including the refund terms.
-              </p>
-
-              <div className="border-hairline bg-band mt-6 max-h-72 overflow-y-auto rounded-md border p-5 text-sm leading-7">
-                <p className="text-ink font-medium">
-                  ARTWALL LABS — EXHIBITION AGREEMENT
-                </p>
-                <p className="text-ink-muted mt-3">
-                  <strong className="text-ink">1. Slots.</strong>{" "}
-                  {chosenSlots.map((slot) => slot.label).join(", ") || "—"} at{" "}
-                  {venueName}, for {durationDays} day
-                  {durationDays === 1 ? "" : "s"} from {startDate}.
-                </p>
-                <p className="text-ink-muted mt-2">
-                  <strong className="text-ink">2. Fee.</strong>{" "}
-                  {shownQuote ? formatINR(shownQuote.totalPaise) : "—"},
-                  inclusive of add-ons and {gstRatePct}% GST under GSTIN
-                  08ABFCA1595D1ZR.
-                </p>
-                <p className="text-ink-muted mt-2">
-                  <strong className="text-ink">3. Copyright.</strong> You retain
-                  every right in your work. ArtWall takes a limited licence to
-                  display and market it for the duration of this exhibition —
-                  never an assignment.
-                </p>
-                <p className="text-ink-muted mt-2">
-                  <strong className="text-ink">4. Sale and resale.</strong> If
-                  the work sells through ArtWall, commission is 15%. On any
-                  future resale a 4% royalty flows to you and 1% to the platform.
-                </p>
-                <p className="text-ink-muted mt-2">
-                  <strong className="text-ink">5. Condition and liability.</strong>{" "}
-                  Staff photograph the work on arrival and on removal. Insuring
-                  the physical piece remains yours.
-                </p>
-                <p className="text-ink-muted mt-2">
-                  <strong className="text-ink">6. Cancellation.</strong>{" "}
-                  {refundPercentage === null
-                    ? "No refund policy has been published yet — ask us before booking."
-                    : `${refundPercentage}% of the fee is refunded on cancellation, whenever you cancel. One rule, applied the same way to everyone.`}
-                </p>
-              </div>
-
-              <label className="mt-5 flex cursor-pointer gap-3 text-sm leading-6">
-                <input
-                  type="checkbox"
-                  checked={agreed}
-                  onChange={(event) => setAgreed(event.target.checked)}
-                  className="mt-1 size-4 shrink-0"
-                />
-                <span>
-                  I have read the agreement above and I sign it electronically.
-                </span>
-              </label>
-            </section>
+            <AgreementStep
+              terms={agreementTerms}
+              agreed={agreed}
+              onAgreedChange={setAgreed}
+              headingRef={headingRef}
+            />
           )}
 
           <div className="border-hairline mt-8 flex items-center justify-between gap-4 border-t pt-5">
@@ -509,7 +496,7 @@ export function BookingFlow({
             ) : (
               <div className="flex flex-col items-end gap-2">
                 <SubmitButton disabled={!canContinue}>
-                  Sign and hold{" "}
+                  Hold these slots{" "}
                   {shownQuote ? `· ${formatINR(shownQuote.totalPaise)}` : ""}
                 </SubmitButton>
               </div>

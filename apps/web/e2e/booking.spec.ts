@@ -51,10 +51,10 @@ test("book a slot, agree, pay in Razorpay test mode, see it paid", async ({ page
   await next.click(); // -> artwork
   await next.click(); // -> add-ons
   await next.click(); // -> agreement
-  const sign = page.getByRole("button", { name: /Sign and hold/ });
-  await expect(sign).toBeDisabled();
+  const hold = page.getByRole("button", { name: /Hold these slots/ });
+  await expect(hold).toBeDisabled();
   await page.getByLabel(/I have read the agreement/).check();
-  await sign.click();
+  await hold.click();
   await expect(page.getByText(/I.m exhibiting on The Wall/)).toBeVisible();
 
   await page.getByRole("link", { name: /Pay and pick an install slot/ }).click();

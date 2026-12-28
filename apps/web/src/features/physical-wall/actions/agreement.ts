@@ -9,10 +9,12 @@ import { recordAudit } from "@/features/physical-wall/audit";
 import { requireRole } from "@/features/physical-wall/authorize";
 import {
   agreementText,
+  ARTWALL_GSTIN,
   TERMS_VERSION,
   type AgreementFacts,
 } from "@/features/physical-wall/agreement";
 import { getCurrentRefundPolicy, getSettings } from "@/features/physical-wall/data/catalogs";
+import { getCommissionTerms, royaltiesFor } from "@/features/physical-wall/data/sale-terms";
 import {
   type ActionState,
   fail,
@@ -27,6 +29,10 @@ import { getSql } from "@/lib/db";
 /**
  * Signing the exhibition agreement (F20).
  *
+ * This is the one signature on a booking. The booking step before payment
+ * only shows the same terms and asks the artist to confirm they have read
+ * them; it signs nothing.
+ *
  * The text is **rebuilt on the server** from the booking's stored facts and
  * hashed here — the browser's copy is never trusted, so a tampered form cannot
  * cause us to store an agreement nobody agreed to. The artist typing their name
@@ -37,7 +43,6 @@ import { getSql } from "@/lib/db";
  * past by calling a different endpoint.
  */
 
-const GSTIN = "08ABFCA1595D1ZR";
 const VENUE = "Ric Platter, Jaipur";
 
 /** The facts an agreement is generated from, read fresh from the booking. */
@@ -61,16 +66,31 @@ async function factsFor(
   const row = rows[0];
 
   const slots = (await sql`
-    select s.label from pw_booking_slots bs
+    select s.label, bs.artwork_id, a.title as artwork_title
+    from pw_booking_slots bs
     join pw_slots s on s.id = bs.slot_id
+    left join artworks a on a.id = bs.artwork_id
     where bs.booking_id = ${bookingId}
     order by s.row_index asc, s.col_index asc
-  `) as { label: string }[];
+  `) as { label: string; artwork_id: string | null; artwork_title: string | null }[];
 
-  const [settings, policy] = await Promise.all([
+  const [settings, policy, commission] = await Promise.all([
     getSettings(),
     getCurrentRefundPolicy(),
+    // The policy in force when the artist reads and signs (Bible §A15, §91).
+    // The signed body keeps the version it was signed under, so a later
+    // policy change never rewrites what this artist agreed to.
+    getCommissionTerms(),
   ]);
+
+  // Each work hung on this booking, once, with its own royalty (§A2).
+  const works = new Map<string, string>();
+  for (const slot of slots) {
+    if (slot.artwork_id) works.set(String(slot.artwork_id), String(slot.artwork_title ?? "Untitled"));
+  }
+  const royalties = commission
+    ? await royaltiesFor([...works.keys()], commission.defaultRoyaltyBps)
+    : new Map<string, number>();
 
   // The policy the *booking* was made under, not today's.
   const version = row.refund_policy_version
@@ -97,7 +117,16 @@ async function factsFor(
     gstRatePct: settings.gstRateBp / 100,
     refundPercentage: percentage,
     refundPolicyVersion: version,
-    gstin: GSTIN,
+    gstin: ARTWALL_GSTIN,
+    sale: commission
+      ? {
+          ...commission,
+          works: [...works].map(([id, title]) => ({
+            title,
+            royaltyBps: royalties.get(id) ?? commission.defaultRoyaltyBps,
+          })),
+        }
+      : null,
   };
 }
 
@@ -151,6 +180,11 @@ export async function signAgreement(
         "No refund policy is published yet, so this agreement would not state its cancellation terms. Please contact us before signing."
       );
     }
+    if (facts.sale === null) {
+      return fail(
+        "No commission policy is in force yet, so this agreement would not state what happens if the work sells. Please contact us before signing."
+      );
+    }
 
     // Rebuilt server-side, never taken from the form.
     const body = agreementText(facts);
@@ -182,6 +216,7 @@ export async function signAgreement(
         termsVersion: TERMS_VERSION,
         termsHash,
         refundPolicyVersion: facts.refundPolicyVersion,
+        commissionPolicyVersion: facts.sale.policyVersion,
       },
     });
 
