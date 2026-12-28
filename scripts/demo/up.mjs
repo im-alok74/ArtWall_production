@@ -136,6 +136,8 @@ async function main() {
     SEED_DATABASE_URL: dbUrl,
     NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
     SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+    // The seed's anchored rows name this chain (the local Anvil), not Base Sepolia.
+    NEXT_PUBLIC_DEFAULT_CHAIN_ID: String(CHAIN_ID),
   };
   run("node", ["apps/web/scripts/seed-demo.mjs"], { env: seedEnv });
   run("node", ["apps/web/scripts/seed-virtual-wall.mjs"], { env: seedEnv });
