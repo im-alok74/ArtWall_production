@@ -9,6 +9,7 @@
  * names match chainName() in src/features/blockchain/chains.ts; a unit test
  * keeps the two in step.
  */
+/** @type {Record<number, string>} */
 const NAMES = {
   1: "Ethereum mainnet",
   137: "Polygon",
@@ -20,7 +21,11 @@ const NAMES = {
 
 const DEFAULT_CHAIN_ID = 84532;
 
-/** The configured chain's id and readable name. Refuses a value that is not a chain id. */
+/**
+ * The configured chain's id and readable name. Refuses a value that is not a chain id.
+ * @param {Readonly<Record<string, string | undefined>>} [env]
+ * @returns {{ id: number, name: string }}
+ */
 export function seedChain(env = process.env) {
   const raw = env.NEXT_PUBLIC_DEFAULT_CHAIN_ID?.trim();
   const id = raw ? Number(raw) : DEFAULT_CHAIN_ID;
@@ -30,7 +35,10 @@ export function seedChain(env = process.env) {
   return { id, name: NAMES[id] ?? `chain ${id}` };
 }
 
-/** The seeded provenance label for a commitment whose root is on chain. */
+/**
+ * The seeded provenance label for a commitment whose root is on chain.
+ * @param {{ name: string }} chain
+ */
 export function anchoredLabel(chain) {
   return `Commitment anchored on ${chain.name}`;
 }
