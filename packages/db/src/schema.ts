@@ -1194,6 +1194,14 @@ export const artTags = pgTable("art_tags", {
    *  for the reconciliation). */
   bindingStatus: text("binding_status").notNull().default("unprovisioned"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** 0137: set when a Blockchain Admin revokes or replaces the tag. A revoked
+   *  tag binds nothing (artwork_id is cleared) and can never be bound again;
+   *  revokedArtworkId remembers the work it was on, replacedByTagId the chip
+   *  that took its place (Bible rule 15). */
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  revokedReason: text("revoked_reason"),
+  revokedArtworkId: text("revoked_artwork_id"),
+  replacedByTagId: text("replaced_by_tag_id"),
   /** 0-3, generated from binding_status/key_reference/sun_counter_last_seen
    *  on this same row (DB-3.01, 0052). Read-only — Postgres computes it, this
    *  is a plain column decl for typed reads only, never written from here. */
@@ -1246,6 +1254,31 @@ export const artTagScans = pgTable("art_tag_scans", {
   ipAddress: text("ip_address"),
   userAgent: text("user_agent"),
   location: jsonb("location"),
+  /** 0137: false for a scan whose SUN/QR proof failed or whose tag is revoked. */
+  verified: boolean("verified").notNull().default(true),
+  /** 0137: why an unverified scan failed: bad_signature | replay | malformed | revoked. */
+  reason: text("reason"),
+});
+
+/**
+ * 0137: on-chain calls only the Safe can make (today ArtworkRegistry.replaceNfcTag),
+ * kept with their calldata for the Safe Transaction Builder. The app never sends them.
+ */
+export const pendingSafeActions = pgTable("pending_safe_actions", {
+  id: text("id").primaryKey(),
+  kind: text("kind").notNull(),
+  contract: text("contract").notNull(),
+  functionSig: text("function_sig").notNull(),
+  args: jsonb("args").notNull(),
+  calldata: text("calldata").notNull(),
+  subjectType: text("subject_type").notNull(),
+  subjectId: text("subject_id").notNull(),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().default("pending"),
+  requestedBy: text("requested_by"),
+  txHash: text("tx_hash"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /* ── Database Phase 3 additions (0044-0049) ─────────────────────────────── */

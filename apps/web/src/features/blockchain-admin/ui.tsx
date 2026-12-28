@@ -56,3 +56,15 @@ export function Table({ title, head, rows, empty }: { title: string; head: strin
     </div>
   );
 }
+
+/** Red badge for an NFC tag with more than 3 bad signatures or replays in 24 hours. */
+export function TamperBadge({ n }: { n: number }) {
+  return (
+    <span
+      className="bg-destructive ml-2 rounded px-1.5 py-0.5 text-xs font-medium text-white"
+      title={`${n} bad signatures or replays in the last 24 hours`}
+    >
+      tamper alert
+    </span>
+  );
+}
