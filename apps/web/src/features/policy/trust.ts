@@ -156,6 +156,13 @@ export interface TrustDimensionLevels {
    *  verified, provenance >= P3 (0118; it read "COA issued" before). The staff
    *  block is not in the view; the engine checks it separately. */
   transactionEligible: boolean;
+  /**
+   * The artwork's registry entry (artwork_register or artwork_register_proof
+   * in chain_outbox) is confirmed on chain. Display only: a lazy registration
+   * with no mint commitment is on chain but stays P0, and the P-level rules
+   * do not change because of it.
+   */
+  chainRegistered: boolean;
 }
 
 export async function loadTrustDimensionLevels(artworkId: string): Promise<TrustDimensionLevels> {
@@ -167,6 +174,7 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
     provenance_level: number;
     binding_level: number | null;
     transaction_eligible: boolean | null;
+    chain_registered: boolean;
   }>(
     `select
        u.artist_verification_status,
@@ -179,7 +187,10 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
        a.certification_path,
        coalesce(p.provenance_level, 0) as provenance_level,
        (select max(t.binding_level) from art_tags t where t.artwork_id = a.id) as binding_level,
-       e.transaction_eligible
+       e.transaction_eligible,
+       exists (select 1 from chain_outbox o
+                where o.kind in ('artwork_register', 'artwork_register_proof')
+                  and o.payload->>'artworkId' = a.id and o.status = 'confirmed') as chain_registered
      from artworks a
      join "user" u on u.id = a."userId"
      left join artwork_provenance_levels p on p.artwork_id = a.id
@@ -198,5 +209,6 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
     provenanceLevel: row?.provenance_level ?? 0,
     bindingLevel: row?.binding_level ?? 0,
     transactionEligible: row?.transaction_eligible ?? false,
+    chainRegistered: row?.chain_registered ?? false,
   };
 }

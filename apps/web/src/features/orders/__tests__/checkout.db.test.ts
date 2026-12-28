@@ -53,6 +53,7 @@ import { acceptOrder, adminMarkDelivered, adminRefundOrder, cancelOrder, confirm
 import { loadCart } from "@/features/orders/cart";
 import { processOpenOrderRefunds, processOrderRefund } from "@/features/orders/refunds";
 import { runOrderSweep } from "@/features/orders/fulfilment";
+import { saveLinkedWallet } from "@/features/blockchain/wallet-link-store";
 
 afterAll(purgeTestData);
 // Other suites close the seeded commission version and purge their own; make sure one is open.
@@ -565,6 +566,61 @@ describe("per-seller fulfilment, refunds, escrow release and payouts", () => {
       const none = await releaseOneOrder(); // buyer without a wallet
       expect((await outboxFor(none.a.art)).map((r) => r.kind)).toEqual(["artwork_register", "settlement"]);
       await q(`delete from chain_outbox where id = any($1::text[])`, [(await outboxFor(none.a.art)).map((r) => r.id)]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Rule 30: the journey test found ownerOf still the artist after a delivered sale, because the
+  // buyer linked a wallet only afterwards and nothing queued the transfer then.
+  it("a buyer who links a wallet after the sale gets the work transferred, exactly once", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32));
+    const wallet = "0x00000000000000000000000000000000000000e5";
+    try {
+      const { a, soA, buyer } = await releaseOneOrder(); // no wallet at sale time
+      expect((await outboxFor(a.art)).map((r) => r.kind)).toEqual(["artwork_register", "settlement"]); // nothing to hand over yet
+
+      expect(await saveLinkedWallet(buyer.id, wallet)).toEqual({ transfersQueued: 1 });
+      expect((await q<{ wallet_address: string }>(`select wallet_address from "user" where id = $1`, [buyer.id]))[0].wallet_address).toBe(wallet);
+      const rows = await outboxFor(a.art);
+      expect(rows.map((r) => r.kind)).toEqual(["artwork_register", "ownership_transfer", "settlement"]);
+      const reg = rows.find((r) => r.kind === "artwork_register")!.payload as { tokenId: string };
+      const t = rows.find((r) => r.kind === "ownership_transfer")!;
+      const [item] = await q<{ id: string }>(`select id from order_items where seller_order_id = $1 and artwork_id = $2`, [soA.id, a.art]);
+      expect(t.idempotency_key).toBe(`transfer:${item.id}`); // the sale path's own key
+      expect(t.payload).toEqual({ tokenId: reg.tokenId, to: wallet });
+      expect(t.status).toBe("pending");
+
+      // Linking again (the same wallet, or a new one) does not queue a second transfer.
+      expect(await saveLinkedWallet(buyer.id, wallet)).toEqual({ transfersQueued: 0 });
+      expect(await saveLinkedWallet(buyer.id, "0x00000000000000000000000000000000000000e6")).toEqual({ transfersQueued: 0 });
+      expect((await outboxFor(a.art)).filter((r) => r.kind === "ownership_transfer")).toHaveLength(1);
+      await q(`delete from chain_outbox where id = any($1::text[])`, [(await outboxFor(a.art)).map((r) => r.id)]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("linking a wallet does not re-queue a work already transferred, or one never registered", async () => {
+    vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+    vi.stubEnv("CHAIN_NFC_HASH_KEY", "k".repeat(32));
+    const first = "0x00000000000000000000000000000000000000f7";
+    try {
+      // Bought with a wallet: the sale itself queued the transfer, and it has since confirmed.
+      const done = await releaseOneOrder(first);
+      await q(`update chain_outbox set status = 'confirmed', confirmed_at = now() where id = any($1::text[])`, [(await outboxFor(done.a.art)).map((r) => r.id)]);
+      expect(await saveLinkedWallet(done.buyer.id, "0x00000000000000000000000000000000000000f8")).toEqual({ transfersQueued: 0 });
+      const transfers = (await outboxFor(done.a.art)).filter((r) => r.kind === "ownership_transfer");
+      expect(transfers.map((r) => r.payload)).toEqual([expect.objectContaining({ to: first })]);
+      await q(`delete from chain_outbox where id = any($1::text[])`, [(await outboxFor(done.a.art)).map((r) => r.id)]);
+
+      // Released while the outbox was off: no registration exists, so there is nothing on chain to move.
+      vi.stubEnv("CHAIN_OUTBOX_ENABLED", "");
+      const unregistered = await releaseOneOrder();
+      vi.stubEnv("CHAIN_OUTBOX_ENABLED", "true");
+      expect(await saveLinkedWallet(unregistered.buyer.id, "0x00000000000000000000000000000000000000f9")).toEqual({ transfersQueued: 0 });
+      expect(await q(`select 1 from chain_outbox where kind = 'ownership_transfer' and idempotency_key like 'transfer:%' and payload->>'to' = $1`, ["0x00000000000000000000000000000000000000f9"])).toHaveLength(0);
     } finally {
       vi.unstubAllEnvs();
     }
