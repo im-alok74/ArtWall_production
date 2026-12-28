@@ -64,7 +64,7 @@ alter table provenance_events drop constraint if exists provenance_events_event_
 alter table provenance_events add constraint provenance_events_event_type_check
   check (event_type in ('created','certified','bound','exhibited','sold','transferred','minted',
                         'registered','metadata_updated','status_changed','settled','royalty_updated',
-                        'registration_requested','tag_revoked','tag_replaced'));
+                        'registration_requested','tag_revoked','tag_replaced','unbound'));
 
 create table if not exists pending_safe_actions (
   id             text primary key,
