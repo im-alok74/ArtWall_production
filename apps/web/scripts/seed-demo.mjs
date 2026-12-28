@@ -71,9 +71,12 @@ async function createAuthUser({ email, password, name }) {
 }
 
 import { assertPurgeAllowed, resolveSeedTarget } from "./seed-guard.mjs";
+import { anchoredLabel, seedChain } from "./seed-chain.mjs";
 
 const PURGE = process.argv.includes("--purge");
 const { url, host } = resolveSeedTarget();
+/** The chain seeded on-chain rows name: the one the app is configured for (seed-chain.mjs). */
+const CHAIN = seedChain();
 
 const pool = new pg.Pool({ connectionString: url });
 /** Tagged-template helper over the pg pool, so the SQL below reads like SQL. */
@@ -794,9 +797,9 @@ async function seedArtworks(users) {
           id, root_hash, tx_hash, chain_id, block_number, leaf_count, status, created_at
         ) values (
           ${rootId}, ${"0x" + randomBytes(32).toString("hex")},
-          ${"0x" + randomBytes(32).toString("hex")}, 84532, 9000000, 1, 'confirmed', now()
+          ${"0x" + randomBytes(32).toString("hex")}, ${CHAIN.id}, 9000000, 1, 'confirmed', now()
         )
-        on conflict (id) do update set status = excluded.status
+        on conflict (id) do update set status = excluded.status, chain_id = excluded.chain_id
       `;
       await sql`
         insert into mint_commitments (
@@ -860,7 +863,7 @@ async function seedArtworks(users) {
     // never updated — a re-run inserts nothing new rather than rewriting.
     const chain = [["created", "Registered by the artist"]];
     if (art.coa) chain.push(["certified", `COA level ${art.coa.level} issued`]);
-    if (art.mint) chain.push(["minted", "Commitment anchored on Base Sepolia"]);
+    if (art.mint) chain.push(["minted", anchoredLabel(CHAIN)]);
     if (art.bind) chain.push(["bound", `${art.bind.tagType.toUpperCase()} tag bound`]);
     if (art.exhibit) chain.push(["exhibited", "Placed on a wall slot via an exhibition record"]);
     if (art.commerceStatus === "sold") chain.push(["sold", "Primary sale completed"]);
