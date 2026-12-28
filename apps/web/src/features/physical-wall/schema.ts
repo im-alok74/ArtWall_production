@@ -209,6 +209,13 @@ export const checklistUpdateSchema = z.object({
 export const checkinVerifySchema = z.object({
   token: z.string().trim().min(1, "Scan or enter a code.").max(128),
   slotId: id,
+  /**
+   * The ticks on screen when "Verify and go live" was pressed. Saved before
+   * the completeness check, so staff do not have to press Save first.
+   * Absent (an older form): the stored list is used as it is.
+   */
+  completed: z.array(z.string().trim().max(64)).max(40).optional(),
+  conditionNotes: z.string().trim().max(500).optional(),
 });
 
 export const transitionSchema = z.object({

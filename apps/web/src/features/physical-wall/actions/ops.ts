@@ -9,7 +9,7 @@ import { z } from "zod";
 import { updateTag } from "next/cache";
 
 import { recordAudit, recordAuditIn } from "@/features/physical-wall/audit";
-import { requireRole } from "@/features/physical-wall/authorize";
+import { type Actor, requireRole } from "@/features/physical-wall/authorize";
 import {
   generateChecklist,
   isChecklistComplete,
@@ -264,37 +264,9 @@ export async function updateChecklist(
     if (!parsed.success) return fail(firstIssue(parsed.error));
 
     const { checkinId, completed, conditionNotes } = parsed.data;
-    const sql = getSql();
-
-    const rows = (await sql`
-      select checklist from pw_checkins where id = ${checkinId} limit 1
-    `) as { checklist: unknown }[];
-    if (rows.length === 0) return fail("No such check-in.");
-
-    const stored = rows[0].checklist as { items?: ChecklistItem[] };
-    const items = Array.isArray(stored?.items) ? stored.items : [];
-
-    // Only keys that are actually on this checklist are stored. Otherwise a
-    // crafted form could tick items that do not exist and satisfy the
-    // completeness test without anyone touching the wall.
-    const validKeys = new Set(items.map((item) => item.key));
-    const accepted = completed.filter((key) => validKeys.has(key));
-
-    await sql`
-      update pw_checkins
-      set checklist = ${JSON.stringify({ items, completed: accepted })}::jsonb,
-          condition_notes = ${conditionNotes ?? null},
-          updated_at = now()
-      where id = ${checkinId}
-    `;
-
-    await recordAudit({
-      actor,
-      action: "checkin.checklist.updated",
-      subjectType: "checkin",
-      subjectId: checkinId,
-      after: { completed: accepted, of: items.length },
-    });
+    const saved = await storeChecklistTicks({ checkinId }, completed, conditionNotes, actor);
+    if (!saved) return fail("No such check-in.");
+    const { accepted, items } = saved;
 
     updateTag(WALL_TAG);
 
@@ -307,6 +279,61 @@ export async function updateChecklist(
   } catch (error) {
     return toActionError("updateChecklist", error);
   }
+}
+
+/**
+ * Store a check-in's ticks and condition notes (F14). Shared by the Save
+ * button and by go-live, which saves what is on screen before it checks, so
+ * ticking every item and pressing "Verify and go live" works without a Save
+ * in between.
+ *
+ * Only keys that are actually on this checklist are stored. Otherwise a
+ * crafted form could tick items that do not exist and satisfy the
+ * completeness test without anyone touching the wall.
+ */
+async function storeChecklistTicks(
+  // By booking and slot (go-live): a check-in that is already live is left alone.
+  where: { checkinId: string } | { bookingId: string; slotId: string },
+  completed: string[],
+  conditionNotes: string | undefined,
+  actor: Actor
+): Promise<{ checkinId: string; accepted: string[]; items: ChecklistItem[] } | null> {
+  const sql = getSql();
+  const rows = (
+    "checkinId" in where
+      ? await sql`select id, checklist from pw_checkins where id = ${where.checkinId} limit 1`
+      : await sql`
+          select id, checklist from pw_checkins
+          where booking_id = ${where.bookingId} and slot_id = ${where.slotId}
+            and status <> 'verified'
+          limit 1
+        `
+  ) as { id: string; checklist: unknown }[];
+  if (rows.length === 0) return null;
+
+  const checkinId = String(rows[0].id);
+  const stored = rows[0].checklist as { items?: ChecklistItem[] };
+  const items = Array.isArray(stored?.items) ? stored.items : [];
+  const validKeys = new Set(items.map((item) => item.key));
+  const accepted = completed.filter((key) => validKeys.has(key));
+
+  await sql`
+    update pw_checkins
+    set checklist = ${JSON.stringify({ items, completed: accepted })}::jsonb,
+        condition_notes = ${conditionNotes ?? null},
+        updated_at = now()
+    where id = ${checkinId}
+  `;
+
+  await recordAudit({
+    actor,
+    action: "checkin.checklist.updated",
+    subjectType: "checkin",
+    subjectId: checkinId,
+    after: { completed: accepted, of: items.length },
+  });
+
+  return { checkinId, accepted, items };
 }
 
 /**
@@ -332,10 +359,16 @@ export async function verifyAndGoLive(
     const parsed = checkinVerifySchema.safeParse({
       token: formData.get("token"),
       slotId: formData.get("slotId"),
+      // The install panel marks that it sent its ticks, so "none ticked" is
+      // told apart from an older form that sent no ticks at all.
+      completed: formData.has("ticksIncluded")
+        ? formData.getAll("completed").map(String)
+        : undefined,
+      conditionNotes: formData.get("conditionNotes") || undefined,
     });
     if (!parsed.success) return fail(firstIssue(parsed.error));
 
-    const { token, slotId } = parsed.data;
+    const { token, slotId, completed, conditionNotes } = parsed.data;
 
     const resolved = await resolveToken(token);
     if (!resolved.ok) {
@@ -350,6 +383,13 @@ export async function verifyAndGoLive(
     }
 
     const bookingId = resolved.subject.subjectId;
+
+    // Save what staff ticked on screen first, so the gate below reads it.
+    // Committed on its own: a refusal further down (wrong slot, unsigned
+    // agreement, a work that is not eligible) keeps the ticks.
+    if (completed) {
+      await storeChecklistTicks({ bookingId, slotId }, completed, conditionNotes, actor);
+    }
 
     await inTransaction(async (client) => {
       const link = await client.query<{ slot_id: string; label: string; state: SlotState }>(

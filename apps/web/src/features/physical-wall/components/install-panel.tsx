@@ -26,10 +26,11 @@ import type { BookingDetail } from "@/features/physical-wall/types";
  * checklist**, with the blocking condition stated before they try rather than
  * after they fail.
  *
- * The go-live button is disabled until every item is ticked *and saved*. That
- * is a courtesy, not the control — the server refuses an incomplete checklist
- * and names what is outstanding, because a disabled button is one console away
- * from being enabled and the wall's integrity cannot rest on that.
+ * "Verify and go live" sends the ticks on screen with the code, and the server
+ * saves them before it checks, so ticking every item and going live is one
+ * press; Save is only for leaving a half-done checklist. The server is still
+ * the control: it refuses an incomplete checklist and names what is
+ * outstanding.
  */
 export function InstallPanel({
   booking,
@@ -95,13 +96,10 @@ function ChecklistRunner({ checkin }: { checkin: Checkin }) {
   const [saveState, saveAction] = useActionState(updateChecklist, IDLE);
   const [liveState, liveAction] = useActionState(verifyAndGoLive, IDLE);
   const [ticked, setTicked] = useState<string[]>(checkin.completed);
+  const [notes, setNotes] = useState(checkin.conditionNotes ?? "");
 
   const total = checkin.checklist.length;
   const allTicked = total > 0 && ticked.length === total;
-  // Saved, not merely ticked: the server reads the stored list, so an unsaved
-  // tick would pass the button's test and fail the server's.
-  const savedComplete =
-    total > 0 && checkin.completed.length === total && saveState.status !== "error";
   const alreadyLive = checkin.status === "verified";
 
   return (
@@ -183,7 +181,8 @@ function ChecklistRunner({ checkin }: { checkin: Checkin }) {
                 <input
                   id={`notes-${checkin.id}`}
                   name="conditionNotes"
-                  defaultValue={checkin.conditionNotes ?? ""}
+                  value={notes}
+                  onChange={(event) => setNotes(event.target.value)}
                   placeholder="Any damage or concern, before it goes up"
                   className={inputClass}
                 />
@@ -207,12 +206,12 @@ function ChecklistRunner({ checkin }: { checkin: Checkin }) {
 
             <div
               className={`flex h-28 flex-col items-center justify-center gap-2 rounded-md border text-center ${
-                savedComplete
+                allTicked
                   ? "border-signal/40 bg-signal/[0.06]"
                   : "border-hairline bg-band"
               }`}
             >
-              {savedComplete ? (
+              {allTicked ? (
                 <>
                   <ScanLine className="text-signal size-6" aria-hidden />
                   <p className="text-sm">Checklist complete — scan the code</p>
@@ -221,14 +220,20 @@ function ChecklistRunner({ checkin }: { checkin: Checkin }) {
                 <>
                   <QrCode className="text-ink-muted size-6" aria-hidden />
                   <p className="text-ink-muted px-4 text-xs leading-5">
-                    Finish and save the checklist first. The server refuses an
-                    incomplete one.
+                    Tick every item first. Your ticks are saved when you go
+                    live; the server refuses an incomplete checklist.
                   </p>
                 </>
               )}
             </div>
 
             <input type="hidden" name="slotId" value={checkin.slotId} />
+            {/* The ticks on screen go with the code and are saved first. */}
+            <input type="hidden" name="ticksIncluded" value="1" />
+            {ticked.map((key) => (
+              <input key={key} type="hidden" name="completed" value={key} />
+            ))}
+            <input type="hidden" name="conditionNotes" value={notes} />
             <Field
               label="Artist's booking code"
               htmlFor={`token-${checkin.id}`}
