@@ -1109,6 +1109,13 @@ export const exhibitionArtworks = pgTable("exhibition_artworks", {
   displayOrder: integer("display_order").notNull().default(0),
 }, (t) => [primaryKey({ columns: [t.exhibitionId, t.artworkId] })]);
 
+/** Content Admin picks for the homepage hero (0134). One row per featured work; deleting it unfeatures. */
+export const homepageFeatures = pgTable("homepage_features", {
+  artworkId: text("artwork_id").primaryKey(),
+  featuredBy: text("featured_by"),
+  featuredAt: timestamp("featured_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Staff blocks on artworks (0092). A row with a null liftedAt is a live block. */
 export const artworkBlocks = pgTable("artwork_blocks", {
   id: text("id").primaryKey(),
