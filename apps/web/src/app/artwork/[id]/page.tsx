@@ -31,6 +31,8 @@ import { ReportButton } from "@/features/reports/report-button";
 import { SocialBar } from "@/features/social/social-bar";
 import { findOwnHold } from "@/features/orders/cart";
 import { AddToCartButtons } from "@/features/orders/components/cart-buttons";
+import { getMarketplaceSettings } from "@/features/orders/settings";
+import { shippingLine } from "@/features/orders/shipping-line";
 import { formatINR } from "@/features/physical-wall/money";
 import { isCertifiedStatus, loadTrustDimensionLevels } from "@/features/policy/trust";
 import { TrustPanel } from "@/features/policy/trust-panel";
@@ -138,13 +140,22 @@ export default async function ArtworkDetailPage({
   // itself is enforced in postReview and by the NOT NULL order_item_id FK.
   // `demandStatus` is the Demand Engine's (§42-44): a public label and the
   // sale boolean, never a score or threshold.
-  const [social, comments, demand, reviews, canWriteReview, demandStatus] = await Promise.all([
+  // `flatShippingPaise` is the charge checkout adds once per artist
+  // (marketplace_settings, read the same way checkout reads it). A failed read
+  // only hides the shipping note; it never breaks the page.
+  const [social, comments, demand, reviews, canWriteReview, demandStatus, flatShippingPaise] = await Promise.all([
     getArtworkSocial(artwork.id),
     listComments(artwork.id),
     getDemandSignal(artwork.id),
     getArtworkReviews(artwork.id),
     canReview(artwork.id),
     loadDemandStatus(artwork.id),
+    getMarketplaceSettings()
+      .then((settings) => settings.flatShippingPaise)
+      .catch((error) => {
+        console.error("[artwork] could not read the shipping charge", error);
+        return null;
+      }),
   ]);
 
   // §8.7: Buy Now only when the work is genuinely purchasable. This is the
@@ -166,6 +177,9 @@ export default async function ArtworkDetailPage({
     features.marketplaceCheckout,
     demandStatus.thresholdCrossed
   ).buyable;
+  // Shown beside the price and under Buy now, so the buyer meets the shipping
+  // charge here rather than first at checkout. Only for a work on sale.
+  const shipping = publiclyForSale ? shippingLine(artwork.pricePaise, flatShippingPaise) : null;
 
   // `callbackUrl` and not `next`: that is the param /sign-in reads on this
   // branch, and it goes through the existing safeCallback open-redirect check.
@@ -207,7 +221,14 @@ export default async function ArtworkDetailPage({
           <h1 className="text-display font-heading mt-2">{artwork.title}</h1>
 
           {artwork.pricePaise != null && (
-            <p className="mt-4 text-xl font-medium">{formatINR(artwork.pricePaise)}</p>
+            <p className="mt-4 text-xl font-medium">
+              {formatINR(artwork.pricePaise)}
+              {shipping && (
+                <span className="text-ink-muted ml-2 text-sm font-normal" data-testid="price-shipping">
+                  {shipping}
+                </span>
+              )}
+            </p>
           )}
 
           <DemandMeter label={demandStatus.label} />
@@ -226,7 +247,14 @@ export default async function ArtworkDetailPage({
           {/* Buy Now exists only when the work is really buyable; otherwise
               Inquire is the only call to action. */}
           {buy.buyable ? (
-            <AddToCartButtons artworkId={artwork.id} />
+            <>
+              <AddToCartButtons artworkId={artwork.id} />
+              {shipping && (
+                <p className="text-ink-muted mt-2 text-xs" data-testid="buy-shipping">
+                  {shipping} at checkout, charged once per artist in an order.
+                </p>
+              )}
+            </>
           ) : ownHold ? (
             <p className="text-ink-muted mt-4 text-sm">
               Held by your unfinished checkout.{" "}
