@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { AdminModeration } from "@/features/physical-wall/components/admin-moderation";
 import { ContentReports } from "@/features/physical-wall/components/content-reports";
 import { ArtworkBlocks } from "@/features/physical-wall/components/artwork-blocks";
+import { HomepageFeatures } from "@/features/physical-wall/components/homepage-features";
 import { hasAdminRole, requireRolePage } from "@/features/physical-wall/authorize";
 
 export const metadata: Metadata = {
@@ -19,8 +20,8 @@ export default async function AdminModerationPage() {
       <div>
         <h1 className="font-heading text-display">Moderation</h1>
         <p className="text-ink-muted mt-3 max-w-2xl text-sm leading-6">
-          Visitor photos waiting for review, reports about works, and works
-          blocked from the marketplace.
+          Visitor photos waiting for review, reports about works, works
+          blocked from the marketplace, and the works picked for the homepage.
         </p>
       </div>
       <AdminModeration />
@@ -28,6 +29,7 @@ export default async function AdminModerationPage() {
         <>
           <ContentReports />
           <ArtworkBlocks />
+          <HomepageFeatures />
         </>
       )}
     </div>

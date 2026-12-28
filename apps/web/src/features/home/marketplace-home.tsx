@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ArtworkRow, ArtworkTile } from "@/features/home/artwork-card";
 import { DiscoverFeed } from "@/features/home/discover-feed";
+import { loadHeroWorks } from "@/features/home/hero-data";
 import { MarketplaceHero, type HeroSlide } from "@/features/home/marketplace-hero";
 import { ListingActions } from "@/features/home/listing-actions";
 import {
@@ -42,6 +43,9 @@ const cachedTodaysPick = cachedCatalog(loadTodaysPick, "home-todays-pick", DEMAN
 const cachedNewlyListed = cachedCatalog(loadNewlyListed, "home-newly-listed", DEMAND_TTL);
 const cachedListedToday = cachedCatalog(countListedToday, "home-listed-today", DEMAND_TTL);
 const cachedFirstPage = cachedDiscover("home-discover", DEMAND_TTL);
+// The hero is editorial, not a leaderboard, but a Content Admin's pick should
+// show within minutes; the feature action also expires the catalogue tag.
+const cachedHero = cachedCatalog(loadHeroWorks, "home-hero", DEMAND_TTL);
 
 const HERO_SLIDES: readonly HeroSlide[] = [
   {
@@ -73,7 +77,7 @@ const HERO_SLIDES: readonly HeroSlide[] = [
 export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
   // One round of parallel reads; each one degrades to empty on its own rather
   // than taking the page down with it (see marketplace-data.ts).
-  const [trending, newlyListed, listedToday, favorited, pick, firstPage] =
+  const [trending, newlyListed, listedToday, favorited, pick, firstPage, hero] =
     await Promise.all([
       cachedTrending(8),
       cachedNewlyListed(6),
@@ -81,7 +85,7 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
       cachedFavorited(8, 14),
       cachedTodaysPick(),
       cachedFirstPage({ sort: "recent", limit: 24 }),
-
+      cachedHero(HERO_SLIDES.length),
     ]);
 
   // Today's Pick needs exactly one work. With no signal today it falls back to
@@ -89,12 +93,10 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
   // inventory at all — a labelled empty box is worse than one fewer section.
   const todaysPick = pick ?? trending[0] ?? newlyListed[0] ?? null;
 
-  // Backdrops for the hero, newest first and de-duplicated, so two slides in a
-  // row never show the same picture.
-  const heroImages = [...newlyListed, ...trending]
-    .map((item) => item.imageUrl)
-    .filter((url): url is string => Boolean(url))
-    .filter((url, i, all) => all.indexOf(url) === i);
+  // Backdrops for the hero: Content Admin picks, or a safe set of verified
+  // artists' published works when nothing is featured. Never the raw newest
+  // listings, which put test uploads first (see hero-selection.ts).
+  const heroImages = hero.map((work) => work.imageUrl);
 
   // One lookup for every card on the page. Bible §14: only a work whose demand
   // has crossed the threshold may show Buy; §44: the boolean only, never the
@@ -117,9 +119,9 @@ export async function MarketplaceHome({ signedIn }: { signedIn: boolean }) {
   return (
     <div className="bg-background">
       {/* Real work behind the copy: the slides carry the editorial text, the
-          backdrops come from whatever is actually listed, so the hero is never
+          backdrops are curated works from the catalogue, so the hero is never
           a stock photograph of someone else's art. Falls back to the dark
-          panel when the catalogue has no images yet. */}
+          panel when no work passes the hero rule. */}
       <MarketplaceHero
         slides={HERO_SLIDES.map((slide, i) => ({
           ...slide,
