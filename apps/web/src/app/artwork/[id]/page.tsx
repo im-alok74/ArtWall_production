@@ -206,6 +206,14 @@ export default async function ArtworkDetailPage({
 
           <h1 className="text-display font-heading mt-2">{artwork.title}</h1>
 
+          {/* A showcase sample is marked before anything else on the page, so
+              its price is never read as an offer (sample-accounts.ts). */}
+          {artwork.sellerIsSample && (
+            <p className="border-hairline text-ink-muted mt-3 rounded border px-3 py-2 text-xs">
+              Sample work by a sample artist, shown to illustrate ArtWall. Not for sale.
+            </p>
+          )}
+
           {artwork.pricePaise != null && (
             <p className="mt-4 text-xl font-medium">{formatINR(artwork.pricePaise)}</p>
           )}

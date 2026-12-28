@@ -6,6 +6,7 @@ import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { getSql } from "@/lib/db";
 import { db } from "@/lib/db/index";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { sampleArtwork } from "@/features/marketplace/sample-filter";
 import { artistProfiles, artworks } from "@/lib/db/schema";
 
 /**
@@ -48,6 +49,7 @@ const CARD = {
   artistName: artistProfiles.displayName,
   artistHandle: artistProfiles.handle,
       exhibitionStatus: artworks.exhibitionStatus,
+      isSample: sampleArtwork,
 } as const;
 
 /**

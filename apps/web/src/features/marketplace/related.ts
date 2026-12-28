@@ -4,6 +4,7 @@ import { and, desc, eq, ne, or, sql } from "drizzle-orm";
 
 import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { sampleArtwork } from "@/features/marketplace/sample-filter";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks } from "@/lib/db/schema";
 
@@ -33,6 +34,7 @@ export async function relatedArtworks(artworkId: string): Promise<MarketplaceIte
       artistName: artistProfiles.displayName,
       artistHandle: artistProfiles.handle,
       exhibitionStatus: artworks.exhibitionStatus,
+      isSample: sampleArtwork,
     })
     .from(artworks)
     .innerJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))

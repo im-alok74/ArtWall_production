@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { purchasability } from "@/features/marketplace/purchasable";
+import { SAMPLE_WORK_MESSAGE } from "@/features/marketplace/sample-accounts";
 
 /**
  * §8.7: Buy Now must appear ONLY when the work is genuinely purchasable.
@@ -14,6 +15,7 @@ const buyable = {
   pricePaise: 450_000,
   exhibitionStatus: "not_exhibited",
   sellerIdentityVerified: true,
+  sellerIsSample: false,
 };
 
 describe("purchasability", () => {
@@ -108,5 +110,20 @@ describe("purchasability", () => {
     const result = purchasability({ ...buyable, status: "sold" }, "user_buyer", true);
     expect(result.buyable).toBe(false);
     if (!result.buyable) expect(result.message.length).toBeGreaterThan(0);
+  });
+
+  // A showcase sample is never for sale, and says so ahead of every other reason.
+  it("refuses a sample work, with the sample message first", () => {
+    const sample = { ...buyable, sellerIsSample: true };
+    expect(purchasability(sample, "user_buyer", true)).toEqual({
+      buyable: false,
+      reason: "sample",
+      message: SAMPLE_WORK_MESSAGE,
+    });
+    expect(purchasability(sample, null, true).buyable).toBe(false);
+    // Not "purchasing is not open yet", not "on exhibition", not "sold".
+    expect(purchasability(sample, null, false)).toMatchObject({ reason: "sample" });
+    expect(purchasability({ ...sample, exhibitionStatus: "on_display" }, null, true, true)).toMatchObject({ reason: "sample" });
+    expect(purchasability({ ...sample, status: "sold" }, null, true)).toMatchObject({ reason: "sample" });
   });
 });

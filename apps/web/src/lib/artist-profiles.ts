@@ -1,8 +1,9 @@
 import "server-only";
 
-import { and, desc, eq, getTableColumns } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { isSampleEmail, publicIdentity, SAMPLE_EMAIL_LIKE } from "@/features/marketplace/sample-accounts";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, user } from "@/lib/db/schema";
 
@@ -76,6 +77,8 @@ export async function getPublicArtistProfile(handle: string) {
     .select({
       identityVerified: user.identityVerified,
       artistVerificationStatus: user.artistVerificationStatus,
+      // Read only to tell a showcase sample account apart; never returned.
+      email: user.email,
     })
     .from(user)
     .where(eq(user.id, profile.userId))
@@ -109,20 +112,32 @@ export async function getPublicArtistProfile(handle: string) {
     )
     .orderBy(desc(collections.isFeatured), desc(collections.createdAt));
 
+  // A showcase sample account is marked as one and never shown as identity
+  // verified (features/marketplace/sample-accounts.ts, Bible §3/§4).
+  const isSample = isSampleEmail(identityRow?.email);
+
   return {
     profile,
     artworks: publicArtworks,
     collections: artistCollections,
-    identity: {
-      identityVerified: identityRow?.identityVerified ?? false,
-      artistVerificationStatus: identityRow?.artistVerificationStatus ?? null,
-    },
+    isSample,
+    identity: publicIdentity(
+      {
+        identityVerified: identityRow?.identityVerified ?? false,
+        artistVerificationStatus: identityRow?.artistVerificationStatus ?? null,
+      },
+      isSample
+    ),
   };
 }
 
 export async function getPublishedArtistProfiles() {
   return db
-    .select(publicProfileColumns)
+    .select({
+      ...publicProfileColumns,
+      /** A showcase sample account, marked as one in the directory. */
+      isSample: sql<boolean>`exists (select 1 from "user" sa where sa.id = ${artistProfiles.userId} and lower(sa.email) like ${SAMPLE_EMAIL_LIKE})`,
+    })
     .from(artistProfiles)
     .where(eq(artistProfiles.published, true))
     .orderBy(desc(artistProfiles.publishedAt))

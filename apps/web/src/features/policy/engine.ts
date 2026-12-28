@@ -90,7 +90,8 @@ export type ReasonCode =
   | "ARTWORK_MISMATCH"
   | "SLOT_MISMATCH"
   | "INSTALLATION_EVIDENCE_MISSING"
-  | "SLOT_NOT_ELIGIBLE";
+  | "SLOT_NOT_ELIGIBLE"
+  | "SAMPLE_ACCOUNT";
 
 export interface Decision {
   allow: boolean;
@@ -206,6 +207,12 @@ export interface PrimarySellFacts {
   availability: string;
   /** A price on request (null) cannot go through checkout. */
   hasPrice: boolean;
+  /**
+   * The work belongs to a showcase sample account
+   * (features/marketplace/sample-accounts.ts). Nobody real stands behind it,
+   * so it is never sold, whatever its other facts say.
+   */
+  sampleAccount?: boolean;
 }
 
 /**
@@ -215,6 +222,7 @@ export interface PrimarySellFacts {
  */
 export function canPrimarySell(facts: PrimarySellFacts): Decision {
   const reasons: ReasonCode[] = [];
+  if (facts.sampleAccount) reasons.push("SAMPLE_ACCOUNT");
   if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
   if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
   if (!facts.trust.identityVerified) reasons.push("IDENTITY_NOT_VERIFIED");
@@ -286,6 +294,8 @@ export interface OfferFacts {
   availability: string;
   /** The person making the offer already owns the work. */
   offerorIsOwner: boolean;
+  /** A showcase sample work: no real seller can answer an offer. */
+  sampleAccount?: boolean;
 }
 
 /**
@@ -295,6 +305,7 @@ export interface OfferFacts {
  */
 export function canCreateOffer(facts: OfferFacts): Decision {
   const reasons: ReasonCode[] = [];
+  if (facts.sampleAccount) reasons.push("SAMPLE_ACCOUNT");
   if (facts.artworkBlocked) reasons.push("ARTWORK_BLOCKED");
   if (!facts.isPublished) reasons.push("ARTWORK_NOT_PUBLISHED");
   if (facts.availability !== "available") reasons.push("NOT_AVAILABLE");

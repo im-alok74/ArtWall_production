@@ -17,6 +17,7 @@ import {
 import { getSessionUser } from "@/lib/session";
 import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { sampleArtwork } from "@/features/marketplace/sample-filter";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import {
   attempt,
@@ -438,6 +439,7 @@ export async function listSavedArtworks(): Promise<{ id: string; title: string; 
         pricePaise: artworks.pricePaise,
         category: artworks.category,
         exhibitionStatus: artworks.exhibitionStatus,
+        isSample: sampleArtwork,
         artistName: artistProfiles.displayName,
         artistHandle: artistProfiles.handle,
         available: sql<boolean>`${artworks.isPublic} and ${artworks.status} = 'available' and coalesce(${artistProfiles.published}, false) and ${notBlocked}`,

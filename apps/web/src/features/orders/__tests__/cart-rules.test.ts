@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { classifyCartRow, primarySaleDecision, type CartRow } from "@/features/orders/cart-rules";
 import { addressSchema, normalisePhone } from "@/features/orders/address";
 
-const ok: NonNullable<CartRow["artwork"]> = { sellerId: "seller", status: "available", isPublic: true, sellerPublished: true, pricePaise: 500_000, sellerIdentityVerified: true };
+const ok: NonNullable<CartRow["artwork"]> = { sellerId: "seller", status: "available", isPublic: true, sellerPublished: true, pricePaise: 500_000, sellerIdentityVerified: true, sellerIsSample: false };
 const row = (patch: Partial<NonNullable<CartRow["artwork"]>> | null): CartRow => ({
   artworkId: "art_1",
   artwork: patch === null ? null : { ...ok, ...patch },
@@ -42,6 +42,15 @@ describe("cart staleness (classifyCartRow)", () => {
     expect(classifyCartRow(row({ sellerIdentityVerified: false, blocked: true }), "buyer")).toBe("blocked");
   });
 
+  // A showcase sample (features/marketplace/sample-accounts.ts) is never for
+  // sale, even when the seed marked its artist verified and priced the work.
+  it("refuses a sample work before any other reason", () => {
+    expect(classifyCartRow(row({ sellerIsSample: true }), "buyer")).toBe("sample");
+    expect(classifyCartRow(row({ sellerIsSample: true, status: "sold" }), "buyer")).toBe("sample");
+    expect(classifyCartRow(row({ sellerIsSample: true, blocked: true }), "buyer")).toBe("sample");
+    expect(primarySaleDecision({ ...ok, sellerIsSample: true })).toEqual({ allow: false, reasons: ["SAMPLE_ACCOUNT"] });
+  });
+
   it("is decided by the PolicyEngine's canPrimarySell gate", () => {
     expect(primarySaleDecision(ok)).toEqual({ allow: true, reasons: [] });
     expect(primarySaleDecision({ ...ok, sellerIdentityVerified: false, pricePaise: null, status: "reserved" }).reasons).toEqual([
@@ -61,6 +70,7 @@ describe("cart staleness (classifyCartRow)", () => {
       { sellerIdentityVerified: false },
       { status: "draft" },
       { pricePaise: -1 },
+      { sellerIsSample: true },
     ];
     for (const patch of refusals) {
       expect(primarySaleDecision({ ...ok, ...patch }).allow).toBe(false);

@@ -45,8 +45,9 @@ export function ListingActions({
 }) {
   const onExhibition =
     EXHIBITED.has(item.exhibitionStatus) && !thresholdCrossed;
+  // A showcase sample is never for sale (features/marketplace/sample-accounts.ts).
   const buyable =
-    features.marketplaceCheckout && item.pricePaise != null && !onExhibition;
+    features.marketplaceCheckout && item.pricePaise != null && !onExhibition && !item.isSample;
 
   const next = encodeURIComponent(`/artwork/${item.id}`);
 

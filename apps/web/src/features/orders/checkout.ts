@@ -4,7 +4,7 @@ import type { PoolClient } from "pg";
 
 import type { Address } from "@/features/orders/address";
 import { activeFacilitatorJoin, facilitatorFromRow } from "@/features/consignments/consignment";
-import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, primarySaleDecision, SELLER_VERIFIED_SQL } from "@/features/orders/cart-rules";
+import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, primarySaleDecision, SELLER_SAMPLE_SQL, SELLER_VERIFIED_SQL } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type CartLine } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
 import { recordOrderEvent, releaseArtworks, transitionSellerOrder } from "@/features/orders/transitions";
@@ -95,13 +95,14 @@ export async function createPendingOrder(
     exhibition_locked: boolean;
     blocked: boolean;
     seller_verified: boolean;
+    seller_sample: boolean;
     consignment_id: string | null;
     gallery_user_id: string | null;
     commission_bps: number | null;
   }>(
     `select c.artwork_id, c.curator_user_id, a."userId" as seller_id, a.title, a."imageUrl" as image, a.status,
             a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified,
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified, ${SELLER_SAMPLE_SQL} as seller_sample,
             fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
      join artworks a on a.id = c.artwork_id
@@ -124,6 +125,7 @@ export async function createPendingOrder(
       exhibitionLocked: r.exhibition_locked,
       blocked: r.blocked,
       sellerIdentityVerified: r.seller_verified,
+      sellerIsSample: r.seller_sample,
     };
     return { r, artwork, issue: classifyCartRow({ artworkId: r.artwork_id, artwork }, buyer.id) };
   });
@@ -137,7 +139,7 @@ export async function createPendingOrder(
         subjectId: r.artwork_id,
         actorId: buyer.id,
         decision: primarySaleDecision(artwork),
-        inputs: { sellerIdentityVerified: artwork.sellerIdentityVerified, status: artwork.status, isPublic: artwork.isPublic, blocked: artwork.blocked, pricePaise: artwork.pricePaise },
+        inputs: { sellerIdentityVerified: artwork.sellerIdentityVerified, sellerIsSample: artwork.sellerIsSample, status: artwork.status, isPublic: artwork.isPublic, blocked: artwork.blocked, pricePaise: artwork.pricePaise },
       })
     )
   );

@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 
 import { JsonLd } from "@/components/seo/json-ld";
 import { siteConfig } from "@/config/site";
+import { isSampleArtworkId, SAMPLE_LABEL } from "@/features/marketplace/sample-accounts";
 import { deriveArtistLevel } from "@/features/policy/artist-level";
 import { ArtistLevelBadge } from "@/features/policy/artist-level-badge";
 import { getFollowState } from "@/features/social/actions";
@@ -72,7 +73,7 @@ export default async function ArtistProfilePage({
   const { handle } = await params;
   const artist = await loadArtist(handle.toLowerCase());
   if (!artist) notFound();
-  const { profile, artworks, collections, identity } = artist;
+  const { profile, artworks, collections, identity, isSample } = artist;
   const websiteLabel = profile.website?.replace(/^https?:\/\/(www\.)?/, "");
 
   // Per-viewer, so outside the catalogue cache above (same reasoning as the
@@ -101,10 +102,16 @@ export default async function ArtistProfilePage({
       <section className="border-border border-b px-5 py-16 sm:px-8 md:py-24 lg:px-16">
         <div className="max-w-page mx-auto grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
           <div>
-            <p className="text-signal text-eyebrow">ArtWall artist</p>
+            <p className="text-signal text-eyebrow">{isSample ? "Sample artist" : "ArtWall artist"}</p>
             <h1 className="font-heading text-display mt-4 text-balance">
               {profile.displayName}
             </h1>
+            {isSample && (
+              <p className="border-border text-muted-foreground mt-4 max-w-2xl rounded border px-4 py-3 text-sm">
+                This is a sample profile that shows how an artist page looks on
+                ArtWall. It is not a real artist, and its works are not for sale.
+              </p>
+            )}
             <p className="text-muted-foreground mt-4 text-lg">
               {[profile.discipline, profile.location]
                 .filter(Boolean)
@@ -256,7 +263,7 @@ export default async function ArtistProfilePage({
                     </p>
                   </div>
                   <span className="text-muted-foreground text-xs tracking-wider uppercase">
-                    {artwork.status}
+                    {isSample || isSampleArtworkId(artwork.id) ? SAMPLE_LABEL : artwork.status}
                   </span>
                 </div>
                 {artwork.description && (
