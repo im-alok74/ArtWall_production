@@ -53,9 +53,9 @@ const PROVENANCE_LEVEL_COPY: Record<number, string> = {
 // FE-3.04: B0-B3 physical binding levels.
 const BINDING_LEVEL_COPY: Record<number, string> = {
   0: "No tag bound",
-  1: "Tag bound, no key reference",
-  2: "Key reference on file",
-  3: "Key reference + observed tap",
+  1: "ArtQR tag bound",
+  2: "NFC tag (NTAG424) with its key",
+  3: "ArtFrame",
 };
 
 function Dimension({

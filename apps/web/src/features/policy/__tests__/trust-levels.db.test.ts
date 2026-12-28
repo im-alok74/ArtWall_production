@@ -133,12 +133,12 @@ describe("loadTrustDimensionLevels", () => {
     expect((await loadTrustDimensionLevels(art)).provenanceLevel).toBe(4);
   });
 
-  it("binding_level is generated from the same row's binding_status/key_reference/sun_counter_last_seen", async () => {
+  it("binding_level follows Bible §11 from the same row: B1 ArtQR, B2 NTAG424 with a key, never B3 for a tag", async () => {
     const artist = await makeUser();
     const art = await makeArtwork(artist.id);
     const tagId = tid("tag");
 
-    await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [tagId]);
+    await q(`insert into art_tags (id, tag_uid, tag_type) values ($1, $1, 'nfc')`, [tagId]);
     expect((await loadTrustDimensionLevels(art)).bindingLevel).toBe(0);
 
     await q(
@@ -150,8 +150,19 @@ describe("loadTrustDimensionLevels", () => {
     await q(`update art_tags set key_reference = 'kref-1' where id = $1`, [tagId]);
     expect((await loadTrustDimensionLevels(art)).bindingLevel).toBe(2);
 
+    // A verified scan proves the chip is live, not that it is an ArtFrame (B3).
     await q(`update art_tags set sun_counter_last_seen = 3 where id = $1`, [tagId]);
-    expect((await loadTrustDimensionLevels(art)).bindingLevel).toBe(3);
+    expect((await loadTrustDimensionLevels(art)).bindingLevel).toBe(2);
+
+    // A bound QR tag is ArtQR, B1, whatever else the row holds.
+    const qrArt = await makeArtwork(artist.id);
+    const qrTag = tid("tag");
+    await q(`insert into art_tags (id, tag_uid) values ($1, $1)`, [qrTag]);
+    await q(
+      `update art_tags set artwork_id = $2, bound_at = now(), bound_by = $3, binding_status = 'bound', key_reference = 'kref-qr' where id = $1`,
+      [qrTag, qrArt, artist.id]
+    );
+    expect((await loadTrustDimensionLevels(qrArt)).bindingLevel).toBe(1);
   });
 
   it("transaction_eligible is true only once published + identity verified + provenance >= P3, mirroring canSecondarySell", async () => {

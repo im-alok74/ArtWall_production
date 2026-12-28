@@ -1194,13 +1194,14 @@ export const artTags = pgTable("art_tags", {
    *  for the reconciliation). */
   bindingStatus: text("binding_status").notNull().default("unprovisioned"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  /** 0-3, generated from binding_status/key_reference/sun_counter_last_seen
-   *  on this same row (DB-3.01, 0052). Read-only — Postgres computes it, this
-   *  is a plain column decl for typed reads only, never written from here. */
+  /** 0-3, generated from binding_status/tag_type/key_reference on this same
+   *  row (DB-3.01, 0052; Bible §11 levels since 0138: B1 ArtQR, B2 NTAG424
+   *  with its key reference, B3 ArtFrame, which no tag type reaches yet).
+   *  Read-only — Postgres computes it, this is a plain column decl for typed
+   *  reads only, never written from here. */
   bindingLevel: integer("binding_level").generatedAlwaysAs(
     sql`case
-      when binding_status = 'bound' and key_reference is not null and sun_counter_last_seen is not null then 3
-      when binding_status = 'bound' and key_reference is not null then 2
+      when binding_status = 'bound' and tag_type = 'nfc' and key_reference is not null then 2
       when binding_status = 'bound' then 1
       else 0
     end`
