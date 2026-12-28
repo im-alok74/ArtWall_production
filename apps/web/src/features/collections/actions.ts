@@ -26,6 +26,7 @@ import { artistProfiles, artworks, collectionArtworks, collections, curators } f
 import { canAddArtworkToCollection, canManageCollection, canViewCollection, type CollectionType } from "@/features/collections/policy";
 import { getCuratorAttribution } from "@/features/curators/actions";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { sampleArtwork } from "@/features/marketplace/sample-filter";
 import { discoverArtworks, type MarketplaceItem } from "@/features/marketplace/actions";
 import { attempt, parseInput, PreconditionError, readSafely, type Result } from "@/features/physical-wall/actions/shared";
 
@@ -400,6 +401,7 @@ export async function searchArtworksForCollection(collectionId: string, query: s
           artistName: artistProfiles.displayName,
           artistHandle: artistProfiles.handle,
           exhibitionStatus: artworks.exhibitionStatus,
+          isSample: sampleArtwork,
         })
         .from(artworks)
         .leftJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))
@@ -429,6 +431,7 @@ export async function searchArtworksForCollection(collectionId: string, query: s
           artistName: artistProfiles.displayName,
           artistHandle: artistProfiles.handle,
           exhibitionStatus: artworks.exhibitionStatus,
+          isSample: sampleArtwork,
         })
         .from(artworks)
         .leftJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))
