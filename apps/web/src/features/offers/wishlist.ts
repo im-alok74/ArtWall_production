@@ -52,6 +52,8 @@ export async function sweepWishlistPriceChanges(): Promise<number> {
        and s.last_notified_price_paise is not null
        and abs(a.price_paise - s.last_notified_price_paise) >= ${MIN_CHANGE_PAISE}
        and a."isPublic" = true
+       -- 0139: a test listing's ₹1 price is not news for anyone who saved it.
+       and not a.is_test_listing
      limit 500
   `) as {
     user_id: string;

@@ -11,6 +11,7 @@ import { features, siteConfig } from "@/config/site";
 import { artFormPath } from "@/features/marketplace/art-forms";
 import { ARTWORK_CATEGORIES } from "@/features/marketplace/categories";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { notTestListing } from "@/features/marketplace/not-test-listing";
 import { db } from "@/lib/db/index";
 import { artistProfiles, artworks, collections, curators, exhibitions } from "@/lib/db/schema";
 
@@ -28,7 +29,8 @@ export const revalidate = 3600;
  */
 const PER_SITEMAP = 50_000;
 
-const publicArtwork = and(eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked);
+// A test listing (0139) keeps its own page but is never advertised.
+const publicArtwork = and(eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked, notTestListing);
 
 // Vercel Preview has no database on purpose (production secrets stay out of PR
 // builds), so with none configured the sitemap lists the static pages only. A

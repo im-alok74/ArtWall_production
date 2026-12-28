@@ -26,6 +26,7 @@ import { artistProfiles, artworks, collectionArtworks, collections, curators } f
 import { canAddArtworkToCollection, canManageCollection, canViewCollection, type CollectionType } from "@/features/collections/policy";
 import { getCuratorAttribution } from "@/features/curators/actions";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { notTestListing } from "@/features/marketplace/not-test-listing";
 import { discoverArtworks, type MarketplaceItem } from "@/features/marketplace/actions";
 import { attempt, parseInput, PreconditionError, readSafely, type Result } from "@/features/physical-wall/actions/shared";
 
@@ -504,7 +505,7 @@ export async function getCollectionsForArtwork(artworkId: string) {
  */
 async function getCollectionArtworkRows(collectionId: string, publicOnly: boolean) {
   const visibility = publicOnly
-    ? [eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked]
+    ? [eq(artworks.isPublic, true), eq(artistProfiles.published, true), notBlocked, notTestListing]
     : [];
   return db
     .select({

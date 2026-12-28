@@ -11,7 +11,7 @@ import {
   categoryLabel,
 } from "@/features/marketplace/categories";
 import { DECLARATION_TEXT } from "@/features/artworks/declaration";
-import { MAX_ARTWORK_PRICE_PAISE, MIN_ARTWORK_PRICE_PAISE } from "@/features/artworks/price-bounds";
+import { MAX_ARTWORK_PRICE_PAISE, minArtworkPricePaise } from "@/features/artworks/price-bounds";
 import { ImageDrop } from "@/features/upload/image-drop";
 import type { FieldErrors } from "@/lib/form-result";
 
@@ -33,6 +33,8 @@ export interface EditableArtwork {
   editionNumber?: number | null;
   isSigned?: boolean;
   exhibitionOptIn?: boolean;
+  /** 0139: set by an admin only. While on, the price may go down to ₹1. */
+  isTestListing?: boolean;
 }
 
 /** Add a work, or edit `artwork`. Editing never forces older records to fill new fields. */
@@ -274,7 +276,7 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           className="studio-input"
           {...fieldProps(fieldErrors, "price")}
           type="number"
-          min={MIN_ARTWORK_PRICE_PAISE / 100}
+          min={minArtworkPricePaise(artwork?.isTestListing) / 100}
           max={MAX_ARTWORK_PRICE_PAISE / 100}
           step="any"
           required={!artwork}

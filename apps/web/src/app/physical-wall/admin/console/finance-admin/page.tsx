@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ClipboardCheck, IndianRupee, Wallet } from "lucide-react";
+import { ClipboardCheck, FlaskConical, IndianRupee, Wallet } from "lucide-react";
 
 import { requireAnyAdminRolePage } from "@/features/physical-wall/authorize";
 import { formatINR } from "@/features/physical-wall/money";
@@ -85,6 +85,16 @@ export default async function FinanceAdminConsolePage() {
           <div>
             <p className="text-sm font-medium">Rang withdrawals</p>
             <p className="text-ink-muted mt-1 text-xs">Earners cashing out their Rang to a bank</p>
+          </div>
+        </Link>
+        <Link
+          href="/physical-wall/admin/console/finance-admin/test-listings"
+          className="border-hairline hover:bg-band flex items-center gap-3 rounded-md border p-5 transition-colors"
+        >
+          <FlaskConical className="size-5 shrink-0" aria-hidden />
+          <div>
+            <p className="text-sm font-medium">Test listings</p>
+            <p className="text-ink-muted mt-1 text-xs">Price a work from ₹1 to test a purchase, hidden from the marketplace</p>
           </div>
         </Link>
       </div>

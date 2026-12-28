@@ -6,6 +6,7 @@ import type { MarketplaceItem } from "@/features/marketplace/actions";
 import { getSql } from "@/lib/db";
 import { db } from "@/lib/db/index";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { notTestListing } from "@/features/marketplace/not-test-listing";
 import { artistProfiles, artworks } from "@/lib/db/schema";
 
 /**
@@ -28,12 +29,13 @@ import { artistProfiles, artworks } from "@/lib/db/schema";
  * their own empty state instead of leaving a hole in the page.
  */
 
-/** Same visibility rule as discoverArtworks: public, available, published artist. */
+/** Same visibility rule as discoverArtworks: public, available, published artist, not a test listing. */
 const listed = [
   eq(artworks.isPublic, true),
   eq(artworks.status, "available"),
   eq(artistProfiles.published, true),
   notBlocked,
+  notTestListing,
 ];
 
 const CARD = {
