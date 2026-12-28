@@ -18,12 +18,20 @@ import { createCipheriv, createDecipheriv, timingSafeEqual } from "node:crypto";
  *      primitive every other function here is built from.
  *   2. SDM decrypt of `picc_data` (AES-128-CBC, zero IV) to recover the
  *      tag's 7-byte UID and its monotonic read counter.
- *   3. SDM CMAC verification over (UID || counter) using a key derived from
- *      SDMMacReadKey via NXP's documented session-key derivation.
+ *   3. SUN MAC verification: a session key KSesSDMFileReadMAC is derived
+ *      from SDMFileReadKey and SV2 (which carries the UID and read counter),
+ *      then the MAC is taken over the SDM MAC input and truncated to 8 bytes.
  *
  * Reference: AN12196 "NTAG 424 DNA and NTAG 424 DNA TagTamper features and
- * hints", NXP Semiconductors — the SDM picc_data/CMAC construction this
- * module implements is public and documented there; no NXP code is used.
+ * hints", NXP Semiconductors, SDM / SUN MAC sections. The worked example in
+ * that note (all-zero keys) is pinned in the unit tests. No NXP code is used.
+ *
+ * Tag configuration this module expects (set when the tag is personalised):
+ *   - PICC data is encrypted (SDMMetaRead key set) with UID and SDMReadCtr
+ *     mirroring both on, so the PICCDataTag byte is 0xC7.
+ *   - SDMMACInputOffset == SDMMACOffset, so the MAC input is empty and the
+ *     URL carries only picc_data and cmac. A tag personalised with a
+ *     different MAC input offset will be rejected here as bad_cmac.
  */
 
 const BLOCK_SIZE = 16;
@@ -101,17 +109,37 @@ export function aesCmac(key: Buffer, message: Uint8Array): Uint8Array {
   return aesEcbEncryptBlock(key, xorBlock(x, mBlock));
 }
 
-/** NXP SDM session-key derivation: CMAC over a fixed label || UID || counter,
- *  keyed with the long-term SDMMacReadKey (AN12196 section "SDM session key
- *  derivation"). Produces the per-scan session key used for the CMAC. */
-function deriveSdmSessionKey(masterKey: Buffer, uid: Uint8Array, counter: Uint8Array): Buffer {
-  const input = new Uint8Array(2 + 2 + uid.length + counter.length);
-  input.set([0x3c, 0xc3], 0); // SV1 label, SDM MAC session key derivation
-  input.set([0x00, 0x01], 2);
-  input.set(uid, 4);
-  input.set(counter, 4 + uid.length);
-  const mac = aesCmac(masterKey, input);
-  return Buffer.from(mac);
+/** SV2 prefix for the SDM MAC session key (AN12196, SDM session key
+ *  generation): 3C C3 00 01 00 80, followed by UID (7) || SDMReadCtr (3, LSB first). */
+const SV2_PREFIX = [0x3c, 0xc3, 0x00, 0x01, 0x00, 0x80] as const;
+
+function counterToLe24(readCounter: number): Uint8Array {
+  return new Uint8Array([readCounter & 0xff, (readCounter >> 8) & 0xff, (readCounter >> 16) & 0xff]);
+}
+
+/** KSesSDMFileReadMAC = CMAC(SDMFileReadKey, SV2). SV2 is exactly one
+ *  16-byte block for a 7-byte UID, so no padding is involved. */
+export function deriveSdmMacSessionKey(macReadKey: Buffer, uid: Uint8Array, readCounter: number): Buffer {
+  if (uid.length !== 7) throw new Error("NTAG424 UID must be 7 bytes");
+  const sv2 = new Uint8Array(SV2_PREFIX.length + uid.length + 3);
+  sv2.set(SV2_PREFIX, 0);
+  sv2.set(uid, SV2_PREFIX.length);
+  sv2.set(counterToLe24(readCounter), SV2_PREFIX.length + uid.length);
+  return Buffer.from(aesCmac(macReadKey, sv2));
+}
+
+/**
+ * The 8-byte SUN MAC a tag appends as `cmac`: the full CMAC under
+ * KSesSDMFileReadMAC over the SDM MAC input, truncated to its odd-indexed
+ * bytes (1, 3, ..., 15), which AN12196 calls MACt. With our tag
+ * configuration the MAC input is the empty string (see module header).
+ */
+export function computeSunMac(macReadKey: Buffer, uid: Uint8Array, readCounter: number): Uint8Array {
+  const sessionKey = deriveSdmMacSessionKey(macReadKey, uid, readCounter);
+  const fullMac = aesCmac(sessionKey, new Uint8Array(0));
+  const truncated = new Uint8Array(8);
+  for (let i = 0; i < 8; i++) truncated[i] = fullMac[2 * i + 1];
+  return truncated;
 }
 
 // ponytail: no deriveSdmEncSessionKey — this module's picc_data decrypt uses
@@ -119,14 +147,16 @@ function deriveSdmSessionKey(masterKey: Buffer, uid: Uint8Array, counter: Uint8A
 // step); add the ENC session-key derivation only if a future SDM field
 // (e.g. an encrypted file read) actually requires it.
 
+const PICC_DATA_TAG_UID_AND_COUNTER = 0xc7;
+
 export interface PiccData {
   uid: Uint8Array; // 7 bytes
   readCounter: number; // 24-bit little-endian monotonic counter
 }
 
 /**
- * Decrypt a tag's `picc_data` block (16 bytes: 1 tag byte + 7-byte UID +
- * 3-byte LE counter + 5 bytes padding) using the metadata-read key
+ * Decrypt a tag's `picc_data` block (16 bytes: PICCDataTag + 7-byte UID +
+ * 3-byte LE counter + 5 random bytes) using the metadata-read key
  * (SDMMetaReadKey), diversified per tag.
  */
 export function decryptPiccData(metaReadKey: Buffer, piccDataCiphertext: Uint8Array): PiccData {
@@ -139,6 +169,12 @@ export function decryptPiccData(metaReadKey: Buffer, piccDataCiphertext: Uint8Ar
   decipher.setAutoPadding(false);
   const plain = Buffer.concat([decipher.update(piccDataCiphertext), decipher.final()]);
 
+  // PICCDataTag 0xC7: bit 7 UID mirrored, bit 6 SDMReadCtr mirrored, low
+  // nibble UID length 7. Anything else means the layout below does not hold
+  // (or the wrong key was used), so refuse rather than read garbage.
+  if (plain[0] !== PICC_DATA_TAG_UID_AND_COUNTER) {
+    throw new Error("unexpected PICCDataTag");
+  }
   const uid = new Uint8Array(plain.subarray(1, 8));
   const counterBytes = plain.subarray(8, 11);
   const readCounter = counterBytes[0] | (counterBytes[1] << 8) | (counterBytes[2] << 16);
@@ -146,10 +182,9 @@ export function decryptPiccData(metaReadKey: Buffer, piccDataCiphertext: Uint8Ar
 }
 
 /**
- * Verify an SDM CMAC over (uid || LE24(counter)) using a session key derived
- * from `macReadKey` (SDMMacReadKey, diversified per tag). The tag truncates
- * the 16-byte CMAC to its odd-indexed bytes (NXP's standard truncation,
- * AN12196) before appending it to the URL — 8 bytes.
+ * Verify the 8-byte SUN MAC from the URL against the one computed from
+ * `macReadKey` (SDMFileReadKey, diversified per tag) and the UID and read
+ * counter recovered from picc_data. Constant-time comparison.
  */
 export function verifySdmCmac(
   macReadKey: Buffer,
@@ -157,25 +192,9 @@ export function verifySdmCmac(
   readCounter: number,
   receivedCmac: Uint8Array,
 ): boolean {
-  if (receivedCmac.length !== 8) return false;
-  const counterBytes = new Uint8Array([
-    readCounter & 0xff,
-    (readCounter >> 8) & 0xff,
-    (readCounter >> 16) & 0xff,
-  ]);
-  const sessionKey = deriveSdmSessionKey(macReadKey, uid, counterBytes);
-
-  const input = new Uint8Array(uid.length + counterBytes.length);
-  input.set(uid, 0);
-  input.set(counterBytes, uid.length);
-  const fullMac = aesCmac(sessionKey, input);
-
-  // NXP truncation: take every odd-indexed byte (1,3,5,...,15) of the 16-byte MAC.
-  const truncated = new Uint8Array(8);
-  for (let i = 0; i < 8; i++) truncated[i] = fullMac[2 * i + 1];
-
-  if (truncated.length !== receivedCmac.length) return false;
-  return timingSafeEqual(Buffer.from(truncated), Buffer.from(receivedCmac));
+  if (receivedCmac.length !== 8 || uid.length !== 7) return false;
+  const expected = computeSunMac(macReadKey, uid, readCounter);
+  return timingSafeEqual(Buffer.from(expected), Buffer.from(receivedCmac));
 }
 
 /**
