@@ -5,6 +5,7 @@ import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import { requireBuyerPage } from "@/features/orders/authorize";
 import { loadCart } from "@/features/orders/cart";
 import { RemoveFromCartButton, RemoveUnavailableButton } from "@/features/orders/components/cart-buttons";
+import { PAYMENT_HOLD_COPY } from "@/features/orders/payment-hold-copy";
 import { formatINR } from "@/features/physical-wall/money";
 
 export const metadata: Metadata = { title: "Your cart", robots: { index: false, follow: false } };
@@ -75,8 +76,7 @@ export default async function CartPage() {
                   <p className="text-ink-muted mt-2 text-xs">
                     Of the work&rsquo;s price: artist {formatINR(g.sellerNetPaise)}, ArtWall commission {formatINR(g.platformFeePaise)}
                     {g.curatorFeePaise > 0 ? `, curator ${formatINR(g.curatorFeePaise)}` : ""}
-                    {g.facilitatorFeePaise > 0 ? `, gallery ${formatINR(g.facilitatorFeePaise)} (paid once the certificate is transferred to you)` : ""}. Held in
-                    escrow until you receive it.
+                    {g.facilitatorFeePaise > 0 ? `, gallery ${formatINR(g.facilitatorFeePaise)} (paid once the certificate is transferred to you)` : ""}. {PAYMENT_HOLD_COPY.cartLine}
                   </p>
                 </div>
               ))}

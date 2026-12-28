@@ -1,4 +1,9 @@
 import type { TrustDimensionLevels } from "@/features/policy/trust";
+import {
+  RESALE_ELIGIBILITY_DETAIL,
+  RESALE_ELIGIBILITY_LABEL,
+  resaleEligibilityValue,
+} from "@/features/policy/resale-eligibility";
 
 /**
  * FE-3.01-3.04: the five independent trust dimensions (Bible section 3-11),
@@ -126,10 +131,11 @@ export function TrustPanel({ levels }: { levels: TrustDimensionLevels }) {
           detail="0 to 3: NFC/QR tag binding and key verification."
           ok={levels.bindingLevel >= 2}
         />
+        {/* Secondary-sale eligibility only (0118). A primary sale is gated by Buy now, not by this row. */}
         <Dimension
-          label="Transaction eligibility"
-          value={levels.transactionEligible ? "Eligible" : "Not yet eligible"}
-          detail="Published, identity verified, and blockchain provenance anchored."
+          label={RESALE_ELIGIBILITY_LABEL}
+          value={resaleEligibilityValue(levels)}
+          detail={RESALE_ELIGIBILITY_DETAIL}
           ok={levels.transactionEligible}
         />
       </div>

@@ -84,11 +84,11 @@ export const layers: readonly Layer[] = [
   {
     id: "escrow",
     index: "02",
-    name: "Escrow and the Fraud Layer",
+    name: "Payment Hold and the Fraud Layer",
     claim: "The money waits until the work is proven.",
-    body: "Every sale settles through bank-grade escrow. Before funds release, an AI authentication layer, trained specifically on Indian traditional forms rather than on Western canvas, scores the work against the tradition it claims to belong to. Counterfeits are stopped at the platform, not discovered in a collector's living room.",
+    body: "Every sale's payment is held until the work is delivered and confirmed. Before funds release, an AI authentication layer, trained specifically on Indian traditional forms rather than on Western canvas, scores the work against the tradition it claims to belong to. Counterfeits are stopped at the platform, not discovered in a collector's living room.",
     mechanics: [
-      "Funds held in regulated escrow until delivery is confirmed",
+      "Funds held until delivery is confirmed",
       "Authentication trained on Madhubani, Phad, Warli, Pattachitra and more",
       "A flagged work never reaches the buyer, and the artist is never blamed for it",
     ],

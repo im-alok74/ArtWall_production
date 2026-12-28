@@ -1,5 +1,6 @@
 import { formatINR } from "@/features/physical-wall/money";
 import type { EscrowSplitPreview } from "@/features/escrow/preview";
+import { PAYMENT_HOLD_COPY } from "@/features/orders/payment-hold-copy";
 
 /**
  * FE-3.14: dual-channel escrow split display for a marketplace purchase's
@@ -38,7 +39,7 @@ export function EscrowSplitBreakdown({ split }: { split: EscrowSplitPreview }) {
         )}
       </div>
       <p className="text-ink-muted mt-3 text-xs">
-        Held in escrow until delivery is confirmed, then released per this split. Total: {formatINR(split.amountPaise)}.
+        {PAYMENT_HOLD_COPY.splitFooter} Total: {formatINR(split.amountPaise)}.
       </p>
     </section>
   );
