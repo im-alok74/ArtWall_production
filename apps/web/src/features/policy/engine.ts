@@ -34,14 +34,11 @@
 export type ProvenanceLevel = "P0" | "P1" | "P2" | "P3" | "P4";
 
 /**
- * BC-3.12: physical binding level, computed from the cryptographic tag
- * verification state (levels.ts's computeBindingLevel) —
- *   B0 unbound    — no tag bound to this artwork
- *   B1 provisioned — a tag is bound, but no crypto-verified scan has ever
- *                    succeeded for it (just-installed, not yet confirmed live)
- *   B2 bound       — ownership-verified binding recorded in provenance
- *   B3 verified    — at least one real SUN (NFC) or signed-QR scan has
- *                    verified cryptographically against this tag
+ * BC-3.12: physical binding level, Bible §11 (levels.ts's computeBindingLevel) —
+ *   B0 none     — no tag bound to this artwork
+ *   B1 ArtQR    — a QR tag
+ *   B2 ArtTag   — an NTAG424 DNA TagTamper NFC tag
+ *   B3 ArtFrame — ArtFrame hardware; no tag type reaches it yet
  */
 export type BindingLevel = "B0" | "B1" | "B2" | "B3";
 

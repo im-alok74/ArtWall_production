@@ -127,7 +127,7 @@ describe("loadTrustDimensions", () => {
     expect((await loadTrustDimensions(art)).provenanceLevel).toBe("P4");
   });
 
-  it("bindingLevel climbs B0 -> B2 -> B3 as a tag is bound then actually scanned", async () => {
+  it("bindingLevel goes B0 -> B2 when a tag is bound and stays B2 after a verified scan (B3 is ArtFrame)", async () => {
     const artist = await makeUser();
     const art = await makeArtwork(artist.id);
 
@@ -142,10 +142,10 @@ describe("loadTrustDimensions", () => {
     ]);
     expect((await loadTrustDimensions(art)).bindingLevel).toBe("B2");
 
-    // A scan row only ever exists after resolveTagScan's crypto verification
-    // succeeded (BC-3.09/3.11) — its mere presence is what B3 means.
+    // Bible §11: B3 is the ArtFrame hardware tier. A verified scan proves the
+    // tag is live; it does not turn a tag into a frame.
     await q(`insert into art_tag_scans (id, tag_id) values ($1, $2)`, [tid("tscan"), tagId]);
-    expect((await loadTrustDimensions(art)).bindingLevel).toBe("B3");
+    expect((await loadTrustDimensions(art)).bindingLevel).toBe("B2");
   });
 
   // BC-3.15 end-to-end: canExhibit against loadTrustDimensions's real output
@@ -190,11 +190,11 @@ describe("loadTrustDimensions", () => {
     expect(trust.provenanceLevel).toBe("P3");
     expect(canExhibit({ trust, artworkBlocked: false }).allow).toBe(true); // B2 + P3 already clears the bar
 
-    // A real verified scan (BC-3.09/3.11's resolveTagScan) pushes binding to
-    // B3 — exhibitable and at the strongest state on both dimensions.
+    // A verified scan (BC-3.09/3.11's resolveTagScan) leaves binding at B2;
+    // B3 is kept for ArtFrame hardware (Bible §11). Still exhibitable.
     await q(`insert into art_tag_scans (id, tag_id) values ($1, $2)`, [tid("tscan"), tagId]);
     trust = await loadTrustDimensions(art);
-    expect(trust.bindingLevel).toBe("B3");
+    expect(trust.bindingLevel).toBe("B2");
     expect(canExhibit({ trust, artworkBlocked: false }).allow).toBe(true);
   });
 });
