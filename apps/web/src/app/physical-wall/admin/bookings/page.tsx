@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
 
 import { AdminBookings } from "@/features/physical-wall/components/admin-bookings";
-import { requireRolePage } from "@/features/physical-wall/authorize";
+import {
+  BOOKING_DESK_TEAM,
+  hasAdminRole,
+  requireAnyAdminRolePage,
+} from "@/features/physical-wall/authorize";
 import { listAllBookings } from "@/features/physical-wall/data/bookings";
 import { isRazorpayConfigured } from "@/features/physical-wall/razorpay";
 
@@ -13,8 +17,14 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default async function AdminBookingsPage() {
-  await requireRolePage("admin", "/physical-wall/admin/bookings");
-  const bookings = await listAllBookings();
+  // Operations or Finance (Bible §24/§61). Only Finance records an offline
+  // payment, so the mark-paid form is hidden for everyone else; the action
+  // refuses them anyway.
+  const actor = await requireAnyAdminRolePage(BOOKING_DESK_TEAM, "/physical-wall/admin/bookings");
+  const [bookings, canRecordPayment] = await Promise.all([
+    listAllBookings(),
+    hasAdminRole(actor, "finance_admin"),
+  ]);
 
   return (
     <div className="flex flex-col gap-8">
@@ -29,6 +39,7 @@ export default async function AdminBookingsPage() {
       <AdminBookings
         bookings={bookings}
         paymentsEnabled={isRazorpayConfigured()}
+        canRecordPayment={canRecordPayment}
       />
     </div>
   );

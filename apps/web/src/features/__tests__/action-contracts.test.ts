@@ -122,6 +122,11 @@ vi.mock("@/features/physical-wall/authorize", () => {
     // "DB is down" / "bad input" behaviour still holds, not the specific
     // admin-role check, so it mocks this as always-granted too.
     requireAdminRole: vi.fn(async () => actor),
+    // Money and pricing actions check a team (finance / booking desk); same
+    // always-granted treatment as requireAdminRole above.
+    requireAnyAdminRole: vi.fn(async () => actor),
+    FINANCE_TEAM: ["finance_admin"],
+    BOOKING_DESK_TEAM: ["operations_admin", "finance_admin"],
     hasAdminRole: vi.fn(async () => true),
   };
 });
@@ -215,6 +220,7 @@ describe("physical-wall server actions are gated", () => {
   const GATES = [
     "requireRole",
     "requireAdminRole",
+    "requireAnyAdminRole",
     "requireVenueRole",
     "getActor",
     "requireAuth",

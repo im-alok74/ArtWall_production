@@ -5,7 +5,7 @@ import { z } from "zod";
 import { updateTag } from "next/cache";
 
 import { recordAudit } from "@/features/physical-wall/audit";
-import { requireRole } from "@/features/physical-wall/authorize";
+import { FINANCE_TEAM, requireAnyAdminRole } from "@/features/physical-wall/authorize";
 import { listLedgerEntries } from "@/features/physical-wall/data/ledger";
 import { formatINR, toPaise } from "@/features/physical-wall/money";
 import { ledgerEntrySchema } from "@/features/physical-wall/schema";
@@ -42,7 +42,8 @@ export async function addLedgerEntry(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    // Bible §24/§61: the ledger is Finance's. Other admin teams are refused.
+    const actor = await requireAnyAdminRole(FINANCE_TEAM);
 
     const parsed = ledgerEntrySchema.safeParse({
       type: formData.get("type"),
@@ -106,7 +107,7 @@ export async function exportLedgerCsv(
   month: string
 ): Promise<{ ok: true; csv: string; filename: string } | { ok: false; message: string }> {
   try {
-    await requireRole("admin");
+    await requireAnyAdminRole(FINANCE_TEAM);
 
     if (!z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).safeParse(month).success) {
       return { ok: false, message: "Pick a month." };

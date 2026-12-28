@@ -339,8 +339,22 @@ works:
 | `reviewIdentity` | `src/features/physical-wall/actions/identity.ts` | `requireAdminRole("compliance_admin")` — matches `admin_roles.description` ("DPDP, KYC, identity verification review") verbatim |
 | `approveCurator` / `suspendCurator` (via `moveCurator`) | `src/features/curators/actions.ts` | `requireAdminRole("curator_admin")` — matches `admin_roles.description` ("Curation and exhibition approvals") |
 
-Everything else on an admin surface (grid edits, ledger, grievances,
-moderation, bookings, `getCuratorsForReview`'s read, `getIdentityDocumentUrl`'s
+Later, the physical wall's money and pricing actions were moved off the
+broad gate too (Bible §24/§61; `FINANCE_TEAM` / `BOOKING_DESK_TEAM` and
+`requireAnyAdminRole` in `authorize.ts`):
+
+| Action / page | Now requires |
+|---|---|
+| `addLedgerEntry`, `exportLedgerCsv`, `/physical-wall/admin/ledger` | `finance_admin` |
+| `upsertSize`, `upsertSlotType`, `upsertAddon`, `setRefundPolicy`, `updateSettings`, `/physical-wall/admin/catalogs` | `finance_admin` |
+| `markBookingPaid`, `generateInvoice` | `finance_admin` |
+| `forceRelease`, `/physical-wall/admin/bookings` | `operations_admin` or `finance_admin` |
+
+`super_admin` passes all of them. DB-tested in
+`src/features/physical-wall/__tests__/admin-team-roles.db.test.ts`.
+
+Everything else on an admin surface (grid edits, grievances,
+moderation, `getCuratorsForReview`'s read, `getIdentityDocumentUrl`'s
 viewer check, …) is unchanged and still gated by the broad
 `requireRole("admin")`/`hasRole(actor, "admin")` catch-all. Migrating the rest
 is follow-on work, not part of this slice — each call site is its own diff to

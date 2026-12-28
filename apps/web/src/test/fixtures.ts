@@ -59,6 +59,13 @@ export async function grantTestAdminRole(userId: string, role: string) {
   return id;
 }
 
+/** A generic admin who also holds one named admin team role (e.g. finance_admin). */
+export async function makeAdmin(role: string): Promise<TestUser> {
+  const user = await makeUser("admin");
+  await grantTestAdminRole(user.id, role);
+  return user;
+}
+
 /**
  * A WallOS venue (0050) and the organization it needs, for the venue-scoped
  * role tests. Only the two levels `venue_role_assignments` actually FKs to —

@@ -299,6 +299,39 @@ export async function requireAdminRole(required: AdminRoleName): Promise<Actor> 
 }
 
 /**
+ * Admin team roles for money and pricing on the physical wall.
+ *
+ * Bible §24/§61: Finance owns the ledger, payouts and commission policy (the
+ * 0049 seed's own description of `finance_admin`), and Operations owns
+ * day-to-day bookings (0062's description of `operations_admin`). Before
+ * these existed, the ledger, the pricing catalogs and "mark as paid" only
+ * checked the generic `admin` tier, so an Analytics, Content, Support,
+ * Blockchain or Wall Network admin could write ledger rows, change prices
+ * and confirm bookings as paid.
+ *
+ * FINANCE_TEAM: ledger entries and export, pricing catalogs, refund policy,
+ * wall settings, recording an offline payment, GST invoices.
+ * BOOKING_DESK_TEAM: the bookings list and force-releasing a booking, which
+ * is both an operations call (the slot) and a finance one (the refund).
+ * `super_admin` passes every check through `hasAdminRole`'s own bypass.
+ */
+export const FINANCE_TEAM: readonly AdminRoleName[] = ["finance_admin"];
+export const BOOKING_DESK_TEAM: readonly AdminRoleName[] = ["operations_admin", "finance_admin"];
+
+/**
+ * Like `requireAdminRole`, for a server action more than one team may run.
+ * Generic `admin` first, then any one of `allowed` (or `super_admin`), read
+ * live in one query. Throws `NotAuthorisedAdminRoleError` otherwise, which
+ * `toActionError` turns into a plain refusal.
+ */
+export async function requireAnyAdminRole(allowed: readonly AdminRoleName[]): Promise<Actor> {
+  const actor = await requireRole("admin");
+  const held = await listOwnAdminRoles(actor);
+  if (held.includes("super_admin") || allowed.some((role) => held.includes(role))) return actor;
+  throw new NotAuthorisedAdminRoleError(allowed);
+}
+
+/**
  * FE-3.17: every named admin role this actor currently holds (live,
  * unrevoked rows only — same "no caching" reasoning as `hasAdminRole`). Used
  * to decide which admin-console sections to show/allow, where a single
@@ -345,8 +378,13 @@ export async function requireAnyAdminRolePage(
 
 export class NotAuthorisedAdminRoleError extends Error {
   readonly status = 403;
-  constructor(required: AdminRoleName) {
-    super(`This action needs the ${required} admin role.`);
+  constructor(required: AdminRoleName | readonly AdminRoleName[]) {
+    const roles: readonly AdminRoleName[] = typeof required === "string" ? [required] : required;
+    super(
+      roles.length === 1
+        ? `This action needs the ${roles[0]} admin role.`
+        : `This action needs one of these admin roles: ${roles.join(", ")}.`
+    );
     this.name = "NotAuthorisedAdminRoleError";
   }
 }

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { updateTag } from "next/cache";
 
 import { recordAuditIn } from "@/features/physical-wall/audit";
-import { requireRole } from "@/features/physical-wall/authorize";
+import { BOOKING_DESK_TEAM, requireAnyAdminRole, requireRole } from "@/features/physical-wall/authorize";
 import { getRefundPolicyVersion } from "@/features/physical-wall/data/catalogs";
 import { refundAmountPaise } from "@/features/physical-wall/pricing";
 import { formatINR } from "@/features/physical-wall/money";
@@ -124,7 +124,8 @@ export async function forceRelease(
   formData: FormData
 ): Promise<ActionState> {
   try {
-    const actor = await requireRole("admin");
+    // Cancels a booking and raises a refund: Operations or Finance only.
+    const actor = await requireAnyAdminRole(BOOKING_DESK_TEAM);
 
     const parsed = forceReleaseSchema.safeParse({
       slotId: formData.get("slotId"),

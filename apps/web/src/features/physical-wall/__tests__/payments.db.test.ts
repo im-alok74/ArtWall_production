@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { actAs } from "@/test/db-setup";
-import { makeBooking, makeSlots, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
+import { makeAdmin, makeBooking, makeSlots, makeUser, purgeTestData, q, tid } from "@/test/fixtures";
 
 // Razorpay HTTP is faked: a real captured payment needs a human at Checkout.
 // (createOrder against the real test API is exercised in razorpay-live below.)
@@ -171,7 +171,7 @@ describe("payments (BE-1.11 / 1.12 / 1.13)", () => {
   });
 
   it("admin mark-paid needs an offline method + reference, and is audited with the actor", async () => {
-    const admin = await makeUser("admin");
+    const admin = await makeAdmin("finance_admin");
     const a = await makeUser();
     const bk = await makeBooking(a.id, await makeSlots(1));
     actAs(admin);
@@ -278,7 +278,7 @@ describe("durable refunds (BE-1.14)", () => {
   });
 
   it("offline-paid bookings get a 'manual' refund row, never a Razorpay call", async () => {
-    const admin = await makeUser("admin");
+    const admin = await makeAdmin("finance_admin");
     const artist = await makeUser();
     const booking = await makeBooking(artist.id, await makeSlots(1));
     actAs(admin);
