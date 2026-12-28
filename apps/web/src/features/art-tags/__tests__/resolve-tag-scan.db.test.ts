@@ -45,11 +45,14 @@ function encryptPiccData(metaReadKey: Buffer, uid: Uint8Array, counter: number):
 }
 
 /** Build a real SUN (picc_data, cmac) pair for `uid` at `counter`, the way
- *  an actual NTAG424 chip configured for SDM would produce it. */
-async function buildRealSun(keyReference: string, uid: Buffer, counter: number) {
+ *  an actual NTAG424 chip configured for SDM would produce it. `claimedUid`
+ *  puts another UID inside picc_data while keeping this tag's keys, so the
+ *  message decrypts and its CMAC verifies but it names a different chip. */
+async function buildRealSun(keyReference: string, keyUid: Buffer, counter: number, claimedUid: Buffer = keyUid) {
   const kms = getKmsClient();
-  const metaReadKey = await kms.deriveTagKey(keyReference, uid, "meta");
-  const macReadKey = await kms.deriveTagKey(keyReference, uid, "mac");
+  const metaReadKey = await kms.deriveTagKey(keyReference, keyUid, "meta");
+  const macReadKey = await kms.deriveTagKey(keyReference, keyUid, "mac");
+  const uid = claimedUid;
   const counterBytes = new Uint8Array([counter & 0xff, (counter >> 8) & 0xff, (counter >> 16) & 0xff]);
   const sessionKey = deriveSdmSessionKey(macReadKey, uid, counterBytes);
   const input = new Uint8Array(uid.length + counterBytes.length);
@@ -164,6 +167,66 @@ describe("resolveTagScan", () => {
 
     const replay = await resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac });
     expect(replay).toEqual({ status: "unverified", reason: "replay" });
+  });
+
+  it("lets exactly one of two simultaneous scans with the same SUN message through", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { published: true });
+    const artworkId = await makeArtwork(artist.id, { isPublic: true });
+
+    const tagId = tid("tag");
+    const uidHex = "04d4e5f6a1b2c3";
+    const uid = Buffer.from(uidHex, "hex");
+    const keyReference = await getKmsClient().provisionKeyReference(uid);
+    await q(
+      `insert into art_tags (id, tag_type, tag_uid, artwork_id, key_reference, binding_status, bound_at)
+       values ($1, 'nfc', $2, $3, $4, 'bound', now())`,
+      [tagId, uidHex, artworkId, keyReference],
+    );
+
+    // Both requests read the same high-water mark before either writes it: the counter has to be
+    // claimed by the write itself, or both pass.
+    const sun = await buildRealSun(keyReference, uid, 1);
+    const results = await Promise.all([
+      resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac }),
+      resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac }),
+    ]);
+    expect(results.filter((r) => r.status === "verified")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "unverified" && r.reason === "replay")).toHaveLength(1);
+
+    const [tag] = await q<{ sun_counter_last_seen: number }>(`select sun_counter_last_seen from art_tags where id = $1`, [tagId]);
+    expect(tag.sun_counter_last_seen).toBe(1);
+  });
+
+  it("rejects a SUN message that verifies but names another chip's UID", async () => {
+    const artist = await makeUser();
+    await makeProfile(artist.id, { published: true });
+    const artworkId = await makeArtwork(artist.id, { isPublic: true });
+
+    const tagId = tid("tag");
+    const uidHex = "04e5f6a1b2c3d4";
+    const uid = Buffer.from(uidHex, "hex");
+    const keyReference = await getKmsClient().provisionKeyReference(uid);
+    await q(
+      `insert into art_tags (id, tag_type, tag_uid, artwork_id, key_reference, binding_status, bound_at)
+       values ($1, 'nfc', $2, $3, $4, 'bound', now())`,
+      [tagId, uidHex, artworkId, keyReference],
+    );
+
+    const sun = await buildRealSun(keyReference, uid, 1, Buffer.from("04ffffffffffff", "hex"));
+    const result = await resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac });
+    expect(result).toEqual({ status: "unverified", reason: "bad_signature" });
+
+    // Not a scan of this tag: the counter does not move and nothing is counted.
+    const [tag] = await q<{ sun_counter_last_seen: number | null; scan_count: number }>(
+      `select sun_counter_last_seen, scan_count from art_tags where id = $1`,
+      [tagId],
+    );
+    expect(tag).toEqual({ sun_counter_last_seen: null, scan_count: 0 });
+
+    // The real chip's own message at the same counter still verifies.
+    const genuine = await buildRealSun(keyReference, uid, 1);
+    expect((await resolveTagScan(uidHex, { piccData: genuine.piccData, cmac: genuine.cmac })).status).toBe("verified");
   });
 
   it("verifies a real Ed25519-signed QR token end-to-end and resolves the bound artwork", async () => {
