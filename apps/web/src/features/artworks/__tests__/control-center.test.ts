@@ -20,6 +20,7 @@ const base: ControlCenterFacts = {
   coaTier: 0,
   coaLevel: 0,
   provenanceLevel: 0,
+  chainRegistered: false,
   bindingLevel: 0,
   certificationPath: "lazy",
   royaltyBps: null,
@@ -69,6 +70,14 @@ describe("Artwork Control Center (Bible Part 2 §19)", () => {
     expect(exhibition.ok).toBe(true);
     expect(exhibition.actions.map((a) => a.label)).toEqual(["Add to exhibition"]);
     expect(panel(ready, "secondary").ok).toBe(true);
+  });
+
+  it("a work registered on chain says so, even at P0; the P-level and its gate do not move", () => {
+    expect(panel(base, "blockchain").state).toBe("P0: nothing recorded · lazy mint (free, on first trigger)");
+    const registered = panel({ ...base, chainRegistered: true }, "blockchain");
+    expect(registered.state).toBe("P0: nothing recorded · Registered on-chain · lazy mint (free, on first trigger)");
+    expect(registered.ok).toBe(false); // still P0: display only
+    expect(panel({ ...base, chainRegistered: true }, "secondary").ok).toBe(false);
   });
 
   it("an unverified artist cannot sell, and a price on request is said plainly", () => {

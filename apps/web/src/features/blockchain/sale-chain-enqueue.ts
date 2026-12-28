@@ -5,7 +5,7 @@ import type { PoolClient } from "pg";
 import { enqueueChainWrite } from "@/features/blockchain/outbox-store";
 import { chainOutboxMisconfigured, NFC_BIND_DISABLED_MESSAGE } from "@/features/blockchain/startup-check";
 import { PreconditionError } from "@/features/physical-wall/actions/shared";
-import { buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
+import { artworkRegisterKey, buildNfcBindWrite, buildRegisterWrite, buildSaleChainWrites, buildTransferWrite, tokenIdFor, type SaleItem } from "@/features/blockchain/sale-chain";
 import { committedRegisterWrite } from "@/features/blockchain/lazy-mint-register";
 import { royaltyForRegistration } from "@/features/royalty/store";
 
@@ -120,6 +120,51 @@ export async function enqueueSaleChainWrites(client: PoolClient, sellerOrderId: 
       await enqueueChainWrite(query, buildTransferWrite(r.id, r.artwork_id, buyerWallet));
       n++;
     }
+  }
+  return n;
+}
+
+/**
+ * Rule 30, §A15: the sale path above hands a work to the buyer only if they had a
+ * wallet when escrow released. A buyer who links one later would otherwise stay
+ * off chain for good, with the artist's pseudonym still the registry owner and a
+ * consigned work's gallery commission held forever. So when a wallet is linked,
+ * queue the transfer for every work this buyer owns that the chain still shows
+ * with the artist.
+ *
+ * Owned means the same thing as at release: an active line of a completed
+ * (escrow released) sub-order. 0066 allows one active line per artwork, so that
+ * line is the work's current sale.
+ * A delivered order still in escrow needs nothing here: its release reads the
+ * wallet that is linked by then. Skipped: a work with no registration queued
+ * (nothing on chain to hand over, and the transfer would wait on it forever)
+ * and a work with a transfer already queued or done. The idempotency key is the
+ * sale path's own (`transfer:<order item>`), so linking twice adds nothing.
+ * Call inside the transaction that stores the wallet.
+ */
+export async function enqueueTransfersForLinkedWallet(client: PoolClient, buyerId: string, walletAddress: string): Promise<number> {
+  if (!chainOutboxEnabled()) return 0;
+  const { rows } = await client.query<{ id: string; artwork_id: string }>(
+    `select i.id, i.artwork_id
+       from orders o
+       join seller_orders so on so.order_id = o.id
+       join order_items i on i.seller_order_id = so.id
+      where o.buyer_id = $1 and i.active and i.artwork_id is not null and so.status = 'completed'
+      order by so.completed_at nulls first, i.id`,
+    [buyerId],
+  );
+  const query = (text: string, params: unknown[]) => client.query(text, params).then((r) => r.rows);
+  let n = 0;
+  for (const r of rows) {
+    const tokenId = tokenIdFor(r.artwork_id);
+    const { rows: state } = await client.query<{ registered: boolean; moved: boolean }>(
+      `select exists (select 1 from chain_outbox where idempotency_key = $1 and status <> 'dead') as registered,
+              exists (select 1 from chain_outbox where kind = 'ownership_transfer' and payload->>'tokenId' = $2 and status <> 'dead') as moved`,
+      [artworkRegisterKey(r.artwork_id), tokenId],
+    );
+    if (!state[0]?.registered || state[0]?.moved) continue;
+    await enqueueChainWrite(query, buildTransferWrite(r.id, r.artwork_id, walletAddress));
+    n++;
   }
   return n;
 }

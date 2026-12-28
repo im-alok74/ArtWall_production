@@ -42,6 +42,7 @@ export default async function ArtworkControlCenterPage({ params }: { params: Pro
     coaTier: levels.coaTier,
     coaLevel: levels.coaLevel,
     provenanceLevel: levels.provenanceLevel,
+    chainRegistered: levels.chainRegistered,
     bindingLevel: levels.bindingLevel,
     certificationPath: levels.certificationPath,
     royaltyBps: royaltyRows[0]?.bps ?? null,

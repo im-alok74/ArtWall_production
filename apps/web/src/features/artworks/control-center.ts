@@ -34,6 +34,8 @@ export interface ControlCenterFacts {
   coaTier: number;
   coaLevel: number;
   provenanceLevel: number;
+  /** The registry entry is confirmed on chain (display only, P-levels unchanged). */
+  chainRegistered: boolean;
   bindingLevel: number;
   certificationPath: string;
   royaltyBps: number | null;
@@ -122,7 +124,8 @@ export function buildControlCenter(f: ControlCenterFacts): ControlPanel[] {
     {
       key: "blockchain",
       title: "Blockchain provenance",
-      state: `${PROVENANCE[f.provenanceLevel] ?? PROVENANCE[0]} · ${PATH[f.certificationPath] ?? f.certificationPath}`,
+      // A lazy registration has no mint commitment, so it is on chain at P0: say so rather than "nothing recorded" alone.
+      state: [PROVENANCE[f.provenanceLevel] ?? PROVENANCE[0], ...(f.chainRegistered ? ["Registered on-chain"] : []), PATH[f.certificationPath] ?? f.certificationPath].join(" · "),
       ok: f.provenanceLevel >= 3,
       blockers: [],
       actions: [

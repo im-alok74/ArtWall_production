@@ -23,6 +23,7 @@ describe("loadTrustDimensionLevels", () => {
       provenanceLevel: 0,
       bindingLevel: 0,
       transactionEligible: false,
+      chainRegistered: false,
     });
   });
 
@@ -131,6 +132,36 @@ describe("loadTrustDimensionLevels", () => {
       [mintId]
     );
     expect((await loadTrustDimensionLevels(art)).provenanceLevel).toBe(4);
+  });
+
+  it("chainRegistered is true once the artwork's registration is confirmed on chain, and P-levels stay as they were", async () => {
+    const artist = await makeUser();
+    const art = await makeArtwork(artist.id);
+    const reg = tid("cob");
+    const proof = tid("cob");
+    await q(
+      `insert into chain_outbox (id, idempotency_key, kind, payload) values ($1, $1, 'artwork_register', jsonb_build_object('artworkId', $2::text, 'tokenId', '7'))`,
+      [reg, art]
+    );
+    try {
+      expect((await loadTrustDimensionLevels(art)).chainRegistered).toBe(false); // queued, not on chain yet
+      await q(`update chain_outbox set status = 'submitted' where id = $1`, [reg]);
+      expect((await loadTrustDimensionLevels(art)).chainRegistered).toBe(false);
+      await q(`update chain_outbox set status = 'confirmed', confirmed_at = now() where id = $1`, [reg]);
+      // Lazy registration, no mint commitment: on chain, still P0.
+      expect(await loadTrustDimensionLevels(art)).toMatchObject({ chainRegistered: true, provenanceLevel: 0, transactionEligible: false });
+
+      // The verifier path's register-with-proof counts too; another artwork's row does not.
+      const other = await makeArtwork(artist.id);
+      await q(
+        `insert into chain_outbox (id, idempotency_key, kind, payload, status) values ($1, $1, 'artwork_register_proof', jsonb_build_object('artworkId', $2::text), 'confirmed')`,
+        [proof, other]
+      );
+      expect((await loadTrustDimensionLevels(other)).chainRegistered).toBe(true);
+      expect((await loadTrustDimensionLevels(await makeArtwork(artist.id))).chainRegistered).toBe(false);
+    } finally {
+      await q(`delete from chain_outbox where id = any($1::text[])`, [[reg, proof]]);
+    }
   });
 
   it("binding_level is generated from the same row's binding_status/key_reference/sun_counter_last_seen", async () => {
