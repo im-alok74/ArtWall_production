@@ -3,6 +3,7 @@ import { createCipheriv } from "node:crypto";
 import { headers } from "next/headers";
 
 import { makeUser, makeProfile, makeArtwork, purgeTestData, q, tid } from "@/test/fixtures";
+import { pool } from "@/lib/db/index";
 import { resolveTagScan } from "@/features/art-tags/actions";
 import { getKmsClient } from "@/lib/blockchain/kms";
 import { aesCmac } from "@/lib/blockchain/ntag424";
@@ -184,13 +185,33 @@ describe("resolveTagScan", () => {
       [tagId, uidHex, artworkId, keyReference],
     );
 
-    // Both requests read the same high-water mark before either writes it: the counter has to be
+    // Hold a row lock on the tag from another connection: both scans read the same high-water
+    // mark (plain reads don't wait), then both queue on their first write to the row. Only once
+    // both are waiting is the lock let go, so the two really do overlap. The counter has to be
     // claimed by the write itself, or both pass.
     const sun = await buildRealSun(keyReference, uid, 1);
-    const results = await Promise.all([
-      resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac }),
-      resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac }),
-    ]);
+    const holder = await pool.connect();
+    let results: Awaited<ReturnType<typeof resolveTagScan>>[];
+    try {
+      await holder.query("begin");
+      await holder.query("select 1 from art_tags where id = $1 for update", [tagId]);
+      const both = Promise.all([
+        resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac }),
+        resolveTagScan(uidHex, { piccData: sun.piccData, cmac: sun.cmac }),
+      ]);
+      for (let i = 0; i < 100; i++) {
+        const [{ n }] = await q<{ n: number }>(
+          `select count(*)::int as n from pg_stat_activity
+            where wait_event_type = 'Lock' and query ilike '%art_tag%'`,
+        );
+        if (n >= 2) break;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await holder.query("rollback");
+      results = await both;
+    } finally {
+      holder.release();
+    }
     expect(results.filter((r) => r.status === "verified")).toHaveLength(1);
     expect(results.filter((r) => r.status === "unverified" && r.reason === "replay")).toHaveLength(1);
 
