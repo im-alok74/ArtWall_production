@@ -28,6 +28,10 @@ import {
 } from "@/features/artworks/state-machine";
 import { formFail, formInvalid, type FormFailure, type FormResult } from "@/lib/form-result";
 
+const PUBLISH_NEEDS_IMAGE =
+  "Add an image to show this work publicly, or untick \"Show on my public ArtWall profile\".";
+const PUBLISH_NEEDS_TITLE = "Add a title to show this work publicly.";
+
 /**
  * BE-3.03: gate every path that sets an artwork public. `canPublishArtwork`
  * only needs the two facts it was built for (title, image) — no DB read
@@ -35,11 +39,11 @@ import { formFail, formInvalid, type FormFailure, type FormResult } from "@/lib/
  * (docs/architecture/policy-engine.md). Unpublishing (isPublic -> false) is never gated;
  * there is no reason to block an artist from taking their own work down.
  */
-async function assertCanPublish(
+async function publishRefusal(
   artworkId: string,
   facts: { hasTitle: boolean; hasImage: boolean },
   actorId: string | null
-) {
+): Promise<FormFailure | null> {
   const decision = canPublishArtwork(facts);
   await logPolicyDecision({
     gate: "canPublishArtwork",
@@ -49,9 +53,21 @@ async function assertCanPublish(
     decision,
     inputs: facts,
   });
-  if (!decision.allow) {
-    throw new Error(`Not eligible to publish: ${decision.reasons.join(", ")}`);
-  }
+  if (decision.allow) return null;
+  // The forms get a message they can show next to the field that is missing.
+  // A thrown error here reached the artist as a minified React error instead.
+  if (!facts.hasImage) return formFail(PUBLISH_NEEDS_IMAGE, "imageUrl");
+  return formFail(PUBLISH_NEEDS_TITLE, "title");
+}
+
+/** setArtworkPublic's callers expect a throw on refusal, so it keeps that shape. */
+async function assertCanPublish(
+  artworkId: string,
+  facts: { hasTitle: boolean; hasImage: boolean },
+  actorId: string | null
+) {
+  const refusal = await publishRefusal(artworkId, facts, actorId);
+  if (refusal) throw new Error(`Not eligible to publish: ${refusal.message}`);
 }
 
 const DECLARATION_REQUIRED = "Please confirm the declaration to publish this work.";
@@ -191,11 +207,12 @@ export async function createArtwork(input: unknown): Promise<FormResult> {
   if (!commerceStatus) return formFail(AVAILABILITY_BLOCKED, "status");
   let lifecycleStatus: LifecycleStatus = "draft";
   if (data.isPublic) {
-    await assertCanPublish(
+    const refusal = await publishRefusal(
       artworkId,
       { hasTitle: data.title.trim().length > 0, hasImage: Boolean(data.imageUrl) },
       userId
     );
+    if (refusal) return refusal;
     if (!declarationAccepted) return formFail(DECLARATION_REQUIRED, "declarationAccepted");
     assertArtworkTransition("lifecycle", "draft", "published");
     lifecycleStatus = "published";
@@ -285,7 +302,8 @@ export async function updateArtwork(id: string, input: unknown): Promise<FormRes
     }
   }
   if (data.isPublic) {
-    await assertCanPublish(id, { hasTitle: data.title.length > 0, hasImage: Boolean(imageUrl) }, userId);
+    const refusal = await publishRefusal(id, { hasTitle: data.title.length > 0, hasImage: Boolean(imageUrl) }, userId);
+    if (refusal) return refusal;
   }
   // Newly public: the declaration is part of publishing. Editing an already-public work needs none.
   const publishing = data.isPublic && !current.isPublic;

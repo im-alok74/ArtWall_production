@@ -104,8 +104,9 @@ export function ArtworkForm({ artwork }: { artwork?: EditableArtwork } = {}) {
           The work, in its own words
         </h2>
         <p className="text-studio-muted mt-2 text-sm leading-6">
-          An image is optional, but adding one lets the work appear on your
-          public profile when you publish it.
+          A work needs an image to show on your public profile. Without one,
+          untick &ldquo;Show on my public ArtWall profile&rdquo; to save it as
+          a private draft.
         </p>
       </div>
       <ImageDrop
