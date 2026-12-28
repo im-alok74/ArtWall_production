@@ -1,7 +1,17 @@
 #!/usr/bin/env node
 /**
- * Seed demo venues: real-looking cafés, restaurants and hotels across Indian
+ * Seed demo venues: made-up cafés, restaurants and hotels across Indian
  * cities, each with a building, floor, room, walls and priced slots.
+ *
+ * Every name here is invented. An earlier version used real chains (coffee
+ * roasters, a hotel lounge, a coworking brand), and once seeded on a public
+ * site that read as if those businesses had signed up as partners. Keep it
+ * that way: no real business names. The public pages also mark these rows as
+ * "Sample venue" from their `demo_` id (apps/web/src/features/wallos/
+ * sample-venues.ts), and a unit test checks this file for known brand names.
+ *
+ * The `key`s are left as they were so that re-running the seed renames rows
+ * an older run already wrote, in place, instead of adding a second set.
  *
  * Why a script and not a migration: this is sample content, not schema. A
  * migration runs once per database and is the wrong place for rows a developer
@@ -42,8 +52,8 @@ if (!connectionString) {
 const VENUES = [
   {
     key: "thirdwave_indiranagar",
-    org: "Third Wave Coffee",
-    name: "Third Wave Coffee, Indiranagar",
+    org: "Kettle & Kiln Cafés (sample)",
+    name: "Kettle & Kiln Café, Indiranagar",
     type: "cafe",
     address: "100 Feet Road, Indiranagar",
     city: "Bengaluru",
@@ -58,8 +68,8 @@ const VENUES = [
   },
   {
     key: "blue_tokai_hauzkhas",
-    org: "Blue Tokai Coffee Roasters",
-    name: "Blue Tokai, Hauz Khas",
+    org: "Copper Bean Roasters (sample)",
+    name: "Copper Bean Roastery, Hauz Khas",
     type: "cafe",
     address: "Deer Park Road, Hauz Khas Village",
     city: "New Delhi",
@@ -74,8 +84,8 @@ const VENUES = [
   },
   {
     key: "kalaghoda_cafe",
-    org: "Kala Ghoda Hospitality",
-    name: "Kala Ghoda Café",
+    org: "Rampart Row Hospitality (sample)",
+    name: "Rampart Row Bistro",
     type: "restaurant",
     address: "Rampart Row, Kala Ghoda, Fort",
     city: "Mumbai",
@@ -90,10 +100,10 @@ const VENUES = [
   },
   {
     key: "taj_connemara",
-    org: "Connemara Hospitality",
-    name: "The Connemara Lounge",
+    org: "Banyan Court Hotels (sample)",
+    name: "The Banyan Court Lounge",
     type: "hotel",
-    address: "Binny Road, Anna Salai",
+    address: "Anna Salai",
     city: "Chennai",
     state: "Tamil Nadu",
     pincode: "600002",
@@ -106,8 +116,8 @@ const VENUES = [
   },
   {
     key: "fabcafe_jubilee",
-    org: "Fab Hospitality",
-    name: "Fab Café, Jubilee Hills",
+    org: "Indigo Loom Cafés (sample)",
+    name: "Indigo Loom Café, Jubilee Hills",
     type: "cafe",
     address: "Road No. 36, Jubilee Hills",
     city: "Hyderabad",
@@ -121,8 +131,8 @@ const VENUES = [
   },
   {
     key: "barista_fcroad",
-    org: "FC Road Coffee",
-    name: "Barista, FC Road",
+    org: "Margin Notes Cafés (sample)",
+    name: "Margin Notes Café, FC Road",
     type: "cafe",
     address: "Fergusson College Road, Shivajinagar",
     city: "Pune",
@@ -137,8 +147,8 @@ const VENUES = [
   },
   {
     key: "parkstreet_gallery",
-    org: "Park Street Arts",
-    name: "Park Street Gallery Café",
+    org: "Lantern House Arts (sample)",
+    name: "Lantern House Gallery Café",
     type: "gallery",
     address: "Park Street, Maidan",
     city: "Kolkata",
@@ -153,8 +163,8 @@ const VENUES = [
   },
   {
     key: "cowrks_koramangala",
-    org: "CoWrks",
-    name: "CoWrks, Koramangala",
+    org: "Tenfold Desks (sample)",
+    name: "Tenfold Desks, Koramangala",
     type: "coworking",
     address: "80 Feet Road, 4th Block, Koramangala",
     city: "Bengaluru",

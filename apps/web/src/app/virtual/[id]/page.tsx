@@ -5,6 +5,11 @@ import {
   canPlaceVirtualArt,
   getVirtualBuilding,
 } from "@/features/wallos/virtual-wall/actions";
+import {
+  isSampleVenueId,
+  SAMPLE_VENUE_LABEL,
+  SAMPLE_VENUE_NOTE,
+} from "@/features/wallos/sample-venues";
 import { VirtualWallClient } from "@/features/wallos/virtual-wall/virtual-wall-client";
 
 /**
@@ -50,6 +55,12 @@ export default async function VirtualBuildingPage({
     <div className="mx-auto max-w-6xl px-6 pt-10 pb-16">
       <p className="text-ink-muted text-label tracking-wider uppercase">Virtual Wall</p>
       <h1 className="text-display font-heading mt-3">{building.name}</h1>
+      {isSampleVenueId(building.id) && (
+        <p className="text-ink-muted mt-2 max-w-prose text-sm">
+          <span className="text-label tracking-wider uppercase">{SAMPLE_VENUE_LABEL}.</span>{" "}
+          {SAMPLE_VENUE_NOTE}
+        </p>
+      )}
       <p className="text-ink-muted mt-3">
         {building.floors.length} floor{building.floors.length === 1 ? "" : "s"}
         {canPlace && " · you can place art here"}
