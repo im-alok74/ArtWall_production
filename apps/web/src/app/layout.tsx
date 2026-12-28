@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Inter, Newsreader } from "next/font/google";
 
 import { MotionProvider } from "@/components/layout/motion-provider";
+import { NavigationProgress } from "@/components/layout/navigation-progress";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SkipLink } from "@/components/layout/skip-link";
@@ -177,6 +178,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className="bg-background text-foreground flex min-h-full flex-col">
         <JsonLd data={organisationJsonLd} />
         <MotionProvider>
+          <NavigationProgress />
           <SkipLink />
           {!isAdminShell && (
             // Read here, in a Server Component, and handed down: the flag is

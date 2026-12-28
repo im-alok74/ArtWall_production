@@ -68,6 +68,31 @@ describe("proxy: anonymous visitors to /studio", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
+  it("redirects signed-out visitors from the other sign-in-only pages too", async () => {
+    getClaims.mockResolvedValue({ data: null, error: null });
+
+    // The unit suite runs with the physical wall on (vitest.config.ts env).
+    for (const [path, callback] of [
+      ["/wallet", "%2Fwallet"],
+      ["/curator/apply", "%2Fcurator%2Fapply"],
+      ["/physical-wall/admin/orders", "%2Fphysical-wall%2Fadmin%2Forders"],
+      ["/physical-wall/bookings", "%2Fphysical-wall%2Fbookings"],
+    ] as const) {
+      const res = await proxy(request(path));
+      expect(res.status, path).toBe(307);
+      expect(res.headers.get("location")).toBe(`http://localhost:3000/sign-in?callbackUrl=${callback}`);
+    }
+  });
+
+  it("leaves the public wall and curator pages open to signed-out visitors", async () => {
+    getClaims.mockResolvedValue({ data: null, error: null });
+
+    for (const path of ["/physical-wall", "/physical-wall/a/a1", "/curator/some-gallery"]) {
+      const res = await proxy(request(path));
+      expect(res.headers.get("location"), path).toBeNull();
+    }
+  });
+
   it("leaves public pages alone for signed-out visitors", async () => {
     getClaims.mockResolvedValue({ data: null, error: null });
 

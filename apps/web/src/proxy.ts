@@ -2,8 +2,9 @@ import { buildCsp, buildCspReportOnly } from "@artwall/security";
 import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
 
+import { features } from "@/config/site";
 import { ADMIN_ACTIVITY_COOKIE, adminActivityCookieOptions, adminIdleState, isAdminPath, signAdminTimer } from "@/lib/admin-idle";
-import { isStudioPath, signInRedirectPath } from "@/lib/sign-in-redirect";
+import { requiresSignIn, signInRedirectPath } from "@/lib/sign-in-redirect";
 
 // SEC-2.03: the CSP in next.config.ts used to allow 'unsafe-inline' for
 // script-src, which defeats the point of a CSP against XSS — any injected
@@ -102,7 +103,12 @@ export async function proxy(request: NextRequest) {
   // layout redirect does not stop sibling pages) and each one throws
   // "Unauthorized" from its own data fetch. Redirecting here means none of them
   // run, and the visitor keeps their deep link.
-  if (signedOut && isStudioPath(request.nextUrl.pathname)) {
+  //
+  // The same goes for every other page that only sends a signed-out visitor to
+  // sign-in (cart, orders, wallet, the wall's artist and admin pages...). Their
+  // own redirect() is still there as the backstop, but answering here gives a
+  // plain 307 before any page code runs.
+  if (signedOut && requiresSignIn(request.nextUrl.pathname, features)) {
     const target = new URL(
       signInRedirectPath(request.nextUrl.pathname, request.nextUrl.search),
       request.url

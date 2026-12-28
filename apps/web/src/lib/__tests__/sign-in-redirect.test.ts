@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { isStudioPath, safeLocalPath, signInRedirectPath, studioReturnPath } from "@/lib/sign-in-redirect";
+import {
+  isStudioPath,
+  requiresSignIn,
+  safeLocalPath,
+  signInRedirectPath,
+  studioReturnPath,
+} from "@/lib/sign-in-redirect";
 
 describe("isStudioPath", () => {
   it("matches the studio root and anything beneath it", () => {
@@ -14,6 +20,80 @@ describe("isStudioPath", () => {
     expect(isStudioPath("/studio-new")).toBe(false);
     expect(isStudioPath("/about/studio")).toBe(false);
     expect(isStudioPath("/")).toBe(false);
+  });
+});
+
+describe("requiresSignIn", () => {
+  const allOn = { marketplaceCheckout: true, physicalWall: true };
+  const allOff = { marketplaceCheckout: false, physicalWall: false };
+
+  it("covers the pages that only ever send a signed-out visitor to sign-in", () => {
+    for (const path of [
+      "/studio",
+      "/studio/orders",
+      "/dashboard",
+      "/offers",
+      "/wishlist",
+      "/wallet",
+      "/welcome",
+      "/start",
+      "/join",
+      "/consent",
+      "/wall-manager",
+      "/venue",
+      "/venue/register",
+      "/venue/v1",
+      "/curator/apply",
+      "/curator/consignments",
+    ]) {
+      expect(requiresSignIn(path, allOff), path).toBe(true);
+    }
+  });
+
+  it("gates marketplace pages only while checkout is on (off, they are a 404)", () => {
+    for (const path of ["/cart", "/checkout", "/collection", "/orders", "/orders/AW-1", "/orders/wallet"]) {
+      expect(requiresSignIn(path, allOn), path).toBe(true);
+      expect(requiresSignIn(path, allOff), path).toBe(false);
+    }
+  });
+
+  it("gates the wall's artist, staff and admin pages only while the wall is on", () => {
+    for (const path of [
+      "/physical-wall/account",
+      "/physical-wall/book",
+      "/physical-wall/bookings",
+      "/physical-wall/waitlist",
+      "/physical-wall/welcome",
+      "/physical-wall/ops",
+      "/physical-wall/ops/perk/t1",
+      "/physical-wall/admin",
+      "/physical-wall/admin/console/finance-admin",
+    ]) {
+      expect(requiresSignIn(path, allOn), path).toBe(true);
+      expect(requiresSignIn(path, allOff), path).toBe(false);
+    }
+  });
+
+  it("leaves public pages and lookalikes alone", () => {
+    for (const path of [
+      "/",
+      "/discover",
+      "/sign-in",
+      "/artwork/a1",
+      "/curator/some-gallery",
+      "/physical-wall",
+      "/physical-wall/a/a1",
+      "/physical-wall/gallery",
+      "/physical-wall/visit",
+      "/physical-wall/feedback/b1",
+      "/studios",
+      "/carts",
+      "/venues",
+      "/welcome-pack",
+      "/about/wallet",
+    ]) {
+      expect(requiresSignIn(path, allOn), path).toBe(false);
+    }
   });
 });
 
