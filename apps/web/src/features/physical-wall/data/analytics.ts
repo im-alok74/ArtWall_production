@@ -25,6 +25,17 @@ export interface ScanStats {
   perArtwork: ArtworkEngagement[];
 }
 
+/**
+ * "Who's looking" on /physical-wall/bookings. A scan is either a wall label
+ * opened at /q (pw_scans, written by recordScan) or a verified ArtTag scan at
+ * /tag, NFC or QR (art_tag_scans, written by resolveTagScan). The two are
+ * separate events from separate pages and no path writes one scan to both
+ * tables, so adding them counts each scan once.
+ *
+ * A tag scan belongs to the work the tag is bound to now, and only from when
+ * it was bound (bound_at): a tag moved over from another work does not bring
+ * that work's scans with it.
+ */
 export async function myScanStats(artistId: string): Promise<ScanStats> {
   const empty: ScanStats = {
     totalScans: 0,
@@ -38,14 +49,24 @@ export async function myScanStats(artistId: string): Promise<ScanStats> {
     const rows = (await sql`
       select a.id as "artworkId",
              coalesce(a.title, 'Untitled') as title,
-             (select count(*)::int from pw_scans s
-              where s.artwork_id = a.id) as scans,
-             (select count(*)::int from pw_scans s
-              where s.artwork_id = a.id
-                and s.created_at > now() - interval '7 days') as "scansLast7d",
+             wall.n + tag.n as scans,
+             wall.n7 + tag.n7 as "scansLast7d",
              (select coalesce(sum(r.count), 0)::int from pw_reactions r
               where r.artwork_id = a.id) as reactions
       from artworks a
+      cross join lateral (
+        select count(*)::int as n,
+               (count(*) filter (where s.created_at > now() - interval '7 days'))::int as n7
+        from pw_scans s
+        where s.artwork_id = a.id
+      ) wall
+      cross join lateral (
+        select count(*)::int as n,
+               (count(*) filter (where ts.scanned_at > now() - interval '7 days'))::int as n7
+        from art_tag_scans ts
+        join art_tags t on t.id = ts.tag_id
+        where t.artwork_id = a.id and ts.scanned_at >= t.bound_at
+      ) tag
       where a."userId" = ${artistId}
       order by scans desc, title asc
       limit 50
