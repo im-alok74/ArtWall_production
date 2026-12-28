@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { actAs } from "@/test/db-setup";
 import { makeUser, purgeTestData, q, tid } from "@/test/fixtures";
-import { createArtwork, setArtworkPublic } from "@/app/actions/artworks";
+import { createArtwork, setArtworkPublic, updateArtwork } from "@/app/actions/artworks";
 import { DECLARATION_VERSION } from "@/features/artworks/declaration";
 
 afterAll(purgeTestData);
@@ -32,7 +32,13 @@ describe("artwork publish gate (BE-3.01/3.03)", () => {
     const artist = await makeUser();
     actAs(artist);
     const title = `betest ${tid("t")}`;
-    await expect(createArtwork({ title, isPublic: true })).rejects.toThrow(/not eligible to publish/i);
+    // A returned form error, not a throw: a thrown action error reached the
+    // artist as a minified React error instead of a message.
+    const result = await createArtwork({ title, isPublic: true, declarationAccepted: true });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toMatch(/add an image to show this work publicly/i);
+    expect(result.fieldErrors?.imageUrl?.[0]).toMatch(/untick/i);
 
     const logged = await q<{ allowed: boolean; reasons: string[] }>(
       `select allowed, reasons from policy_decisions where gate = 'canPublishArtwork' and actor_id = $1 order by decided_at desc limit 1`,
@@ -44,6 +50,45 @@ describe("artwork publish gate (BE-3.01/3.03)", () => {
     // And the row itself, if created at all, must not be public.
     const rows = await q<{ isPublic: boolean }>(`select "isPublic" from artworks where title = $1`, [title]);
     expect(rows).toHaveLength(0);
+  });
+
+  it("updateArtwork returns the same form error when an imageless work is made public, and writes nothing", async () => {
+    const artist = await makeUser();
+    actAs(artist);
+    const title = `betest ${tid("t")}`;
+    await createArtwork({ title, isPublic: false });
+    const [{ id }] = await q<{ id: string }>(`select id from artworks where title = $1`, [title]);
+
+    const result = await updateArtwork(id, { title: `${title} renamed`, isPublic: true, declarationAccepted: true });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toMatch(/add an image to show this work publicly/i);
+    expect(result.fieldErrors?.imageUrl).toHaveLength(1);
+
+    const [row] = await q<{ title: string; isPublic: boolean; lifecycle_status: string }>(
+      `select title, "isPublic", lifecycle_status from artworks where id = $1`,
+      [id]
+    );
+    expect(row).toEqual({ title, isPublic: false, lifecycle_status: "draft" });
+    expect(await q(`select 1 from artwork_declarations where artwork_id = $1`, [id])).toHaveLength(0);
+    expect(await q(`select 1 from provenance_events where artwork_id = $1`, [id])).toHaveLength(0);
+  });
+
+  it("updateArtwork refuses an edit that keeps an imageless work public, without writing", async () => {
+    const artist = await makeUser();
+    actAs(artist);
+    const title = `betest ${tid("t")}`;
+    await createArtwork({ title, isPublic: false });
+    const [{ id }] = await q<{ id: string }>(`select id from artworks where title = $1`, [title]);
+    // A row that is already public with no image (older data) must not throw on edit either.
+    await q(`update artworks set "isPublic" = true, lifecycle_status = 'published' where id = $1`, [id]);
+
+    const result = await updateArtwork(id, { title: `${title} renamed`, isPublic: true });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.fieldErrors?.imageUrl?.[0]).toMatch(/add an image/i);
+    const [row] = await q<{ title: string }>(`select title from artworks where id = $1`, [id]);
+    expect(row.title).toBe(title);
   });
 
   it("createArtwork with isPublic: false never calls the gate (a draft needs no title/image check)", async () => {
