@@ -274,7 +274,13 @@ export async function purgeTestData() {
     // Artworks created through app code get UUID ids; they belong to betest_ users.
     const arts = `select id from artworks where id like $1 or "userId" like $1`;
     await client.query(`update art_tags set artwork_id = null, bound_at = null where artwork_id in (${arts})`, [like]);
-    await client.query(`delete from art_tags where id like $1 or tag_uid ilike 'betest%'`, [like]);
+    // 0137: a chip fitted by the admin Replace gets an app id (tag_...); reach it through the tag it replaced.
+    await client.query(`delete from pending_safe_actions where subject_id like $1 or requested_by like $1`, [like]);
+    await client.query(
+      `delete from art_tags where id like $1 or tag_uid ilike 'betest%'
+         or id in (select replaced_by_tag_id from art_tags where id like $1)`,
+      [like]
+    );
     await client.query(`delete from provenance_events where artwork_id in (${arts})`, [like]);
     await client.query(`delete from mint_commitments where artwork_id in (${arts}) or user_id like $1`, [like]);
     await client.query(`delete from coa_certificates where artwork_id in (${arts}) or user_id like $1`, [like]);

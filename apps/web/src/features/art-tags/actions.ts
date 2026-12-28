@@ -35,6 +35,8 @@ import { getKmsClient } from "@/lib/blockchain/kms";
 import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
 import { alertAdmins } from "@/features/physical-wall/notifications";
+import { recordRejectedScan } from "@/features/art-tags/scan-log";
+import type { RejectedScanReason } from "@/features/art-tags/admin-logic";
 
 /** `db`, a drizzle transaction, or drizzle over a pg client inside `inTransaction`. */
 type Tx = Pick<typeof db, "select" | "update" | "insert">;
@@ -323,6 +325,7 @@ function revalidatePaused(paused: string[]) {
 export type TagScanResult =
   | { status: "not_found" }
   | { status: "unverified"; reason: "bad_signature" | "replay" | "malformed" }
+  | { status: "revoked" }
   | { status: "verified"; tagId: string; artwork: ResolvedTagArtwork | null };
 
 interface ResolvedTagArtwork {
@@ -359,7 +362,8 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
     // A chip may send its UID in capitals; NFC UIDs are stored normalised.
     .where(inArray(artTags.tagUid, [tagUid, normaliseNfcUid(tagUid)]));
   if (!tag) return { status: "not_found" };
-  if (tag.bindingStatus === "revoked") return { status: "not_found" };
+  // 0137: a revoked tag says so (an admin took it off its work), and the scan is kept.
+  if (tag.bindingStatus === "revoked") return rejectScan(tag.id, "revoked");
 
   let verifiedCounter: number | null = null;
 
@@ -368,7 +372,7 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
     // means this is not a genuine scan of the chip (e.g. someone copied the
     // bare URL), so it must not resolve.
     if (!piccData || !cmac || !tag.keyReference) {
-      return { status: "unverified", reason: "malformed" };
+      return rejectScan(tag.id, "malformed");
     }
     const metaReadKey = await getKmsClient().deriveTagKey(tag.keyReference, Buffer.from(tag.tagUid, "hex"), "meta");
     const macReadKey = await getKmsClient().deriveTagKey(tag.keyReference, Buffer.from(tag.tagUid, "hex"), "mac");
@@ -381,14 +385,14 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
     });
     if (!verdict.ok) {
       // bad CMAC, replay, or malformed — never treated as a successful scan
-      return { status: "unverified", reason: verdict.reason === "bad_cmac" ? "bad_signature" : verdict.reason };
+      return rejectScan(tag.id, verdict.reason === "bad_cmac" ? "bad_signature" : verdict.reason);
     }
     verifiedCounter = verdict.readCounter;
   } else {
     // BC-3.11: tagUid for a 'qr' tag is the server-signed token itself.
     const verdict = verifyQrToken(tagUid);
     if (!verdict.ok) {
-      return { status: "unverified", reason: verdict.reason === "bad_signature" ? "bad_signature" : "malformed" };
+      return rejectScan(tag.id, verdict.reason === "bad_signature" ? "bad_signature" : "malformed");
     }
   }
 
@@ -448,4 +452,10 @@ async function recordScan({ tagUid, piccData, cmac }: z.infer<typeof scanSchema>
   // the `private` flag that used to distinguish them is gone. The page shows
   // one generic message for both (both are "verified" with artwork: null).
   return { status: "verified", tagId: tag.id, artwork: artwork ?? null };
+}
+
+/** 0137: keep a rejected scan (no IP or user agent) for the admin NFC manager, then answer as before. */
+async function rejectScan(tagId: string, reason: RejectedScanReason): Promise<TagScanResult> {
+  await recordRejectedScan(tagId, reason);
+  return reason === "revoked" ? { status: "revoked" } : { status: "unverified", reason };
 }

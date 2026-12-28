@@ -49,11 +49,10 @@ export async function computeProvenanceLevel(artworkId: string): Promise<Provena
  * from the cryptographic tag verification state:
  *
  *   B3 verified      a bound art_tags row has recorded at least one
- *                    art_tag_scans entry since being bound (BC-3.09/3.11's
- *                    resolveTagScan only ever inserts a scan row after the
- *                    SUN/QR signature verification succeeds — a scan row
- *                    existing IS a successful crypto verification, never a
- *                    raw unverified hit)
+ *                    verified art_tag_scans entry (verified = true is only
+ *                    written after the SUN/QR signature check succeeds;
+ *                    since 0137 failed scans are kept too, as verified =
+ *                    false, and never count here)
  *   B2 bound         a tag is bound (art_tags.boundAt is not null) but has
  *                    no recorded verified scan yet (just installed)
  *   B1 provisioned   a tag row exists for this artwork's would-be binding
@@ -75,7 +74,8 @@ export async function computeBindingLevel(artworkId: string): Promise<BindingLev
   const [verifiedScan] = await db
     .select({ id: artTagScans.id })
     .from(artTagScans)
-    .where(eq(artTagScans.tagId, boundTag.id))
+    // 0137: failed and revoked scans are stored too; only a verified one counts.
+    .where(and(eq(artTagScans.tagId, boundTag.id), eq(artTagScans.verified, true)))
     .limit(1);
 
   return verifiedScan ? "B3" : "B2";

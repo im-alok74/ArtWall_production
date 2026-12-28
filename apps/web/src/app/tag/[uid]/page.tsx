@@ -27,8 +27,22 @@ export default async function TagPage({
   const { picc_data, cmac } = await searchParams;
   const result = await resolveTagScan(uid, { piccData: picc_data, cmac });
 
-  // An unknown/revoked uid is a real 404 (status code too, see not-found.tsx).
+  // An unknown uid is a real 404 (status code too, see not-found.tsx).
   if (result.status === "not_found") notFound();
+
+  // 0137: an admin revoked this tag (lost, damaged or tampered with). Say so
+  // plainly and show nothing of the work it was on.
+  if (result.status === "revoked") {
+    return (
+      <div className="mx-auto max-w-lg px-6 py-24 text-center">
+        <h1 className="text-display font-heading">This tag has been revoked</h1>
+        <p className="text-ink-muted mt-4">
+          ArtWall no longer accepts this tag as proof of any artwork. If it is attached to a work you are looking at, ask
+          the seller or venue to contact ArtWall before you rely on it.
+        </p>
+      </div>
+    );
+  }
 
   // FE-3.20: a registered tag whose signature/CMAC failed to verify is a
   // materially different, more alarming state than "unknown tag" — it means

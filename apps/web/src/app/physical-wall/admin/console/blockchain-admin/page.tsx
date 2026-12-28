@@ -18,7 +18,7 @@ const LINKS = [
   { href: `${BASE}/chain`, label: "Chain writes", note: "Queue health, indexer position, and Retry for dead writes." },
   { href: `${BASE}/royalties`, label: "Royalties", note: "Approve or reject royalty change requests (up to 10%)." },
   { href: `${BASE}/ipfs`, label: "IPFS pins & mint state", note: "Recorded CIDs and mint health per certificate." },
-  { href: `${BASE}/nfc`, label: "NFC & QR tags", note: "Binding lifecycle and scan counters." },
+  { href: `${BASE}/nfc`, label: "NFC & QR tags", note: "Search tags, see scan history and tamper alerts, revoke or replace a chip." },
   { href: `${BASE}/escrow`, label: "Escrow", note: "Wall-booking holds only; no artwork-sale escrow exists yet." },
   { href: `${BASE}/fraud`, label: "Fraud signals", note: "Leads from payments, refunds, tag scans and wallet links." },
 ] as const;
