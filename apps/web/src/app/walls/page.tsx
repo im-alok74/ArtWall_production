@@ -10,6 +10,11 @@ import {
   VENUE_TYPE_LABELS,
   venueTypeLabel,
 } from "@/features/wallos/wall-manager/venue-types";
+import {
+  isSampleVenueId,
+  SAMPLE_VENUE_LABEL,
+  SAMPLE_VENUE_NOTE,
+} from "@/features/wallos/sample-venues";
 
 export const metadata: Metadata = {
   title: "Find a wall",
@@ -48,6 +53,7 @@ export default async function WallsPage({ searchParams }: PageProps<"/walls">) {
   ]);
 
   const filtered = Boolean(city || venueType || maxRupees);
+  const showsSamples = results.some((r) => isSampleVenueId(r.venueId));
 
   return (
     <div className="mx-auto max-w-5xl px-5 pt-10 pb-16 sm:px-8">
@@ -129,6 +135,9 @@ export default async function WallsPage({ searchParams }: PageProps<"/walls">) {
           ? "No walls match."
           : `${results.length} ${results.length === 1 ? "venue" : "venues"}`}
       </p>
+      {showsSamples && (
+        <p className="text-ink-muted mt-1 max-w-prose text-sm">{SAMPLE_VENUE_NOTE}</p>
+      )}
 
       {results.length === 0 ? (
         <p className="text-ink-muted mt-2 max-w-prose leading-7">
@@ -143,6 +152,11 @@ export default async function WallsPage({ searchParams }: PageProps<"/walls">) {
               key={r.venueId}
               className="border-hairline-strong flex flex-col rounded-lg border p-5"
             >
+              {isSampleVenueId(r.venueId) && (
+                <p className="text-label text-ink-muted mb-2 tracking-wider uppercase">
+                  {SAMPLE_VENUE_LABEL}
+                </p>
+              )}
               <h2 className="font-heading text-card">{r.venueName}</h2>
               <p className="text-ink-muted mt-1 text-sm">
                 {[venueTypeLabel(r.venueType), r.city, r.state]
