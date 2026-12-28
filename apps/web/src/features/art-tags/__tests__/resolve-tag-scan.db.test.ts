@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { makeUser, makeProfile, makeArtwork, purgeTestData, q, tid } from "@/test/fixtures";
 import { resolveTagScan } from "@/features/art-tags/actions";
 import { getKmsClient } from "@/lib/blockchain/kms";
-import { aesCmac } from "@/lib/blockchain/ntag424";
+import { computeSunMac } from "@/lib/blockchain/ntag424";
 import { signQrToken } from "@/lib/blockchain/qr-signing";
 
 afterAll(purgeTestData);
@@ -23,15 +23,6 @@ function bytesToHex(b: Uint8Array): string {
   return Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-function deriveSdmSessionKey(masterKey: Buffer, uid: Uint8Array, counter: Uint8Array): Buffer {
-  const input = new Uint8Array(2 + 2 + uid.length + counter.length);
-  input.set([0x3c, 0xc3], 0);
-  input.set([0x00, 0x01], 2);
-  input.set(uid, 4);
-  input.set(counter, 4 + uid.length);
-  return Buffer.from(aesCmac(masterKey, input));
-}
-
 function encryptPiccData(metaReadKey: Buffer, uid: Uint8Array, counter: number): string {
   const plain = Buffer.alloc(16);
   plain[0] = 0xc7;
@@ -45,20 +36,17 @@ function encryptPiccData(metaReadKey: Buffer, uid: Uint8Array, counter: number):
 }
 
 /** Build a real SUN (picc_data, cmac) pair for `uid` at `counter`, the way
- *  an actual NTAG424 chip configured for SDM would produce it. */
+ *  an actual NTAG424 chip configured for SDM would produce it. computeSunMac
+ *  is pinned to NXP's AN12196 worked example in ntag424.test.ts, so using it
+ *  here does not make this test circular. */
 async function buildRealSun(keyReference: string, uid: Buffer, counter: number) {
   const kms = getKmsClient();
   const metaReadKey = await kms.deriveTagKey(keyReference, uid, "meta");
   const macReadKey = await kms.deriveTagKey(keyReference, uid, "mac");
-  const counterBytes = new Uint8Array([counter & 0xff, (counter >> 8) & 0xff, (counter >> 16) & 0xff]);
-  const sessionKey = deriveSdmSessionKey(macReadKey, uid, counterBytes);
-  const input = new Uint8Array(uid.length + counterBytes.length);
-  input.set(uid, 0);
-  input.set(counterBytes, uid.length);
-  const fullMac = aesCmac(sessionKey, input);
-  const truncated = new Uint8Array(8);
-  for (let i = 0; i < 8; i++) truncated[i] = fullMac[2 * i + 1];
-  return { piccData: encryptPiccData(metaReadKey, uid, counter), cmac: bytesToHex(truncated) };
+  return {
+    piccData: encryptPiccData(metaReadKey, uid, counter),
+    cmac: bytesToHex(computeSunMac(macReadKey, uid, counter)),
+  };
 }
 
 describe("resolveTagScan", () => {
