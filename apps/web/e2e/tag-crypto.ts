@@ -60,7 +60,7 @@ function aesCmac(key: Buffer, message: Buffer): Buffer {
     padded[tail.length] = 0x80;
     last = xor(padded, k2);
   }
-  let x = Buffer.alloc(BLOCK);
+  let x: Buffer = Buffer.alloc(BLOCK);
   for (let i = 0; i < blocks - 1; i++) x = aesBlock(key, xor(x, message.subarray(i * BLOCK, (i + 1) * BLOCK)));
   return aesBlock(key, xor(x, last));
 }
