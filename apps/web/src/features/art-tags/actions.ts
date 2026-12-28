@@ -35,6 +35,7 @@ import { getKmsClient } from "@/lib/blockchain/kms";
 import { normaliseNfcUid, verifySunMessage } from "@/lib/blockchain/ntag424";
 import { signQrToken, verifyQrToken } from "@/lib/blockchain/qr-signing";
 import { alertAdmins } from "@/features/physical-wall/notifications";
+import { getActor, hasRole } from "@/features/physical-wall/authorize";
 
 /** `db`, a drizzle transaction, or drizzle over a pg client inside `inTransaction`. */
 type Tx = Pick<typeof db, "select" | "update" | "insert">;
@@ -70,6 +71,43 @@ const scanSchema = z.object({
   piccData: z.string().trim().regex(/^[0-9a-fA-F]*$/).optional(),
   cmac: z.string().trim().regex(/^[0-9a-fA-F]*$/).optional(),
 });
+
+const SOLD_WORK = "This work has been sold. Only its owner or an admin can change its tag.";
+
+/**
+ * Who may change the tag on an artwork (Bible rules 30 and 43). Before a sale the artist tags
+ * their own work. Once it is sold on the platform, the buyer on the still-active order item is
+ * the owner of record, and only they or an admin may bind or unbind its tag; the artist no
+ * longer can. A work sold offline has no buyer on file, so the artist stays the owner of record.
+ * "sold" is only told to the artist; anyone else just gets "not found".
+ */
+async function bindingAccess(artworkId: string, userId: string): Promise<"ok" | "sold" | "not_found"> {
+  const result = await db.execute<{ artist_id: string; buyer_id: string | null }>(sql`
+    select a."userId" as artist_id,
+           (select o.buyer_id
+              from order_items oi
+              join orders o on o.id = oi.order_id
+             where oi.artwork_id = a.id and oi.active and o.status = 'paid'
+             order by o.paid_at desc nulls last
+             limit 1) as buyer_id
+      from artworks a
+     where a.id = ${artworkId}
+  `);
+  const rows = Array.isArray(result) ? result : (result as { rows?: { artist_id: string; buyer_id: string | null }[] }).rows ?? [];
+  const row = rows[0];
+  if (!row) return "not_found";
+  if ((row.buyer_id ?? row.artist_id) === userId) return "ok";
+  if (await isAdmin()) return "ok";
+  return row.buyer_id && row.artist_id === userId ? "sold" : "not_found";
+}
+
+async function isAdmin(): Promise<boolean> {
+  return hasRole(await getActor(), "admin");
+}
+
+function bindingDenied(access: "sold" | "not_found", notFound: string): PreconditionError {
+  return new PreconditionError(access === "sold" ? SOLD_WORK : notFound);
+}
 
 function newId(prefix: string): string {
   const bytes = new Uint8Array(9);
@@ -113,11 +151,8 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
     const input = parseInput(createTagSchema, raw);
     const userId = await getUserId();
     if (input.artworkId) {
-      const [artwork] = await db
-        .select({ id: artworks.id })
-        .from(artworks)
-        .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
-      if (!artwork) throw new PreconditionError("Artwork not found");
+      const access = await bindingAccess(input.artworkId, userId);
+      if (access !== "ok") throw bindingDenied(access, "Artwork not found");
     }
     const [taken] = await db
       .select({ id: artTags.id })
@@ -151,6 +186,18 @@ export async function createTag(raw: z.input<typeof createTagSchema>): Promise<R
          values ($1, $2, $3, $4, $5, $6, $7, case when $4::text is null then null else now() end)`,
         [tagId, input.tagType, tagUid, input.artworkId ?? null, userId, keyReference, input.artworkId ? "bound" : "provisioned"],
       );
+      // Rule 43: a tag created onto a work is a binding, and lands in provenance the same way
+      // bindTagToArtwork's does.
+      if (input.artworkId) {
+        await drizzle(client, { schema }).insert(provenanceEvents).values({
+          id: newId("prov"),
+          artworkId: input.artworkId,
+          eventType: "bound",
+          actorId: userId,
+          label: `Tag ${tagId} (${input.tagType}) bound to artwork`,
+          metadata: { tagId, tagType: input.tagType },
+        });
+      }
       return input.tagType === "nfc" && input.artworkId ? enqueueNfcBindChainWrites(client, input.artworkId, tagUid) : null;
     });
     if (secondTag && input.artworkId) await alertNfcBindConflict(input.artworkId, tagId, secondTag);
@@ -183,21 +230,20 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
   return attempt("bindTagToArtwork", async () => {
     const input = parseInput(z.object({ tagId: id, artworkId: id }), { tagId, artworkId });
     const userId = await getUserId();
-    const [tag] = await db
-      .select()
-      .from(artTags)
-      .where(and(eq(artTags.id, input.tagId), eq(artTags.boundBy, userId)));
-    if (!tag) throw new PreconditionError("Tag not found");
+    const [tag] = await db.select().from(artTags).where(eq(artTags.id, input.tagId));
+    if (!tag || (tag.boundBy !== userId && !(await isAdmin()))) throw new PreconditionError("Tag not found");
     if (tag.bindingStatus === "revoked") {
       throw new PreconditionError("This tag has been revoked and cannot be bound.");
     }
 
-    // Only to your own work: a scan shows whatever the tag is bound to.
-    const [artwork] = await db
-      .select({ id: artworks.id })
-      .from(artworks)
-      .where(and(eq(artworks.id, input.artworkId), eq(artworks.userId, userId)));
-    if (!artwork) throw new PreconditionError("Artwork not found");
+    // Moving the tag off a work unbinds that work, so the same owner rule applies to it.
+    if (tag.artworkId && tag.artworkId !== input.artworkId) {
+      const from = await bindingAccess(tag.artworkId, userId);
+      if (from !== "ok") throw bindingDenied(from, "Tag not found");
+    }
+    // Only to a work you may tag: a scan shows whatever the tag is bound to.
+    const access = await bindingAccess(input.artworkId, userId);
+    if (access !== "ok") throw bindingDenied(access, "Artwork not found");
 
     // Re-pointing a tag unbinds the work it held before: read it, move the tag, pause
     // that work's live shows and queue the chain writes in one transaction.
@@ -208,8 +254,9 @@ export async function bindTagToArtwork(tagId: string, artworkId: string): Promis
         .update(artTags)
         .set({ artworkId: input.artworkId, boundAt: new Date(), bindingStatus: "bound" })
         .where(eq(artTags.id, input.tagId));
-      const paused =
-        before?.artworkId && before.artworkId !== input.artworkId ? await pauseIfUnbound(tx, before.artworkId, userId) : [];
+      const moved = before?.artworkId && before.artworkId !== input.artworkId ? before.artworkId : null;
+      if (moved) await recordUnbound(tx, moved, input.tagId, tag.tagType, userId);
+      const paused = moved ? await pauseIfUnbound(tx, moved, userId) : [];
       // Only a physical chip goes on chain; a QR token can be copied.
       const secondTag = tag.tagType === "nfc" ? await enqueueNfcBindChainWrites(client, input.artworkId, tag.tagUid) : null;
       return { paused, secondTag };
@@ -239,21 +286,56 @@ export async function unbindTag(tagId: string): Promise<Result> {
   return attempt("unbindTag", async () => {
     const tag = parseInput(id, tagId);
     const userId = await getUserId();
+    const [found] = await db
+      .select({ artworkId: artTags.artworkId, boundBy: artTags.boundBy })
+      .from(artTags)
+      .where(eq(artTags.id, tag));
+    if (!found) throw new PreconditionError("Tag not found");
+    if (found.artworkId) {
+      const access = await bindingAccess(found.artworkId, userId);
+      if (access !== "ok") throw bindingDenied(access, "Tag not found");
+    } else if (found.boundBy !== userId && !(await isAdmin())) {
+      throw new PreconditionError("Tag not found");
+    }
+
     const paused = await db.transaction(async (tx) => {
       // Read the artwork before the unbind clears it.
       const [before] = await tx
-        .select({ artworkId: artTags.artworkId })
+        .select({ artworkId: artTags.artworkId, tagType: artTags.tagType })
         .from(artTags)
-        .where(and(eq(artTags.id, tag), eq(artTags.boundBy, userId)));
+        .where(eq(artTags.id, tag));
       if (!before) throw new PreconditionError("Tag not found");
 
-      await tx.update(artTags).set({ artworkId: null, boundAt: null }).where(eq(artTags.id, tag));
-      return before.artworkId ? pauseIfUnbound(tx, before.artworkId, userId) : [];
+      // Back to 'provisioned' (its keys or signed token are still good), so the row stops reading
+      // as bound and its binding level drops to B0. A revoked tag stays revoked.
+      await tx
+        .update(artTags)
+        .set({
+          artworkId: null,
+          boundAt: null,
+          bindingStatus: sql`case when ${artTags.bindingStatus} = 'revoked' then 'revoked' else 'provisioned' end`,
+        })
+        .where(eq(artTags.id, tag));
+      if (!before.artworkId) return [];
+      await recordUnbound(tx, before.artworkId, tag, before.tagType, userId);
+      return pauseIfUnbound(tx, before.artworkId, userId);
     });
 
     revalidatePaused(paused);
     revalidatePath("/studio/tags");
     return null;
+  });
+}
+
+/** Rule 43: provenance is append-only, so an unbind is an event of its own, never an erased bind. */
+async function recordUnbound(tx: Tx, artworkId: string, tagId: string, tagType: string, actorId: string) {
+  await tx.insert(provenanceEvents).values({
+    id: newId("prov"),
+    artworkId,
+    eventType: "unbound",
+    actorId,
+    label: `Tag ${tagId} (${tagType}) unbound from artwork`,
+    metadata: { tagId, tagType },
   });
 }
 

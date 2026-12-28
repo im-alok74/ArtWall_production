@@ -23,6 +23,7 @@ const EVENT_TITLE: Record<string, string> = {
   registered: "Registered on-chain",
   minted: "Certificate minted on-chain",
   bound: "Physical tag bound to the work",
+  unbound: "Physical tag removed from the work",
   exhibited: "Exhibited",
   sold: `Acquired by a ${PRIVATE_COLLECTION.toLowerCase()}`,
   settled: "Sale settled",
