@@ -23,6 +23,7 @@ describe("loadTrustDimensionLevels", () => {
       provenanceLevel: 0,
       bindingLevel: 0,
       transactionEligible: false,
+      isSample: false,
     });
   });
 

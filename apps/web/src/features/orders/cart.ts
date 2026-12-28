@@ -1,7 +1,7 @@
 import "server-only";
 
 import { activeFacilitatorJoin, facilitatorFromRow } from "@/features/consignments/consignment";
-import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, SELLER_VERIFIED_SQL, type CartIssue } from "@/features/orders/cart-rules";
+import { BLOCKED_SQL, classifyCartRow, EXHIBITION_LOCKED_SQL, ISSUE_MESSAGES, SELLER_SAMPLE_SQL, SELLER_VERIFIED_SQL, type CartIssue } from "@/features/orders/cart-rules";
 import { checkoutTotals, groupBySeller, type SellerGroup } from "@/features/orders/money";
 import { getMarketplaceSettings, getOpenCommissionSplit } from "@/features/orders/settings";
 import { canViewCollection } from "@/features/collections/policy";
@@ -13,6 +13,7 @@ interface RawCartRow {
   exhibition_locked: boolean;
   blocked: boolean | null;
   seller_verified: boolean | null;
+  seller_sample: boolean | null;
   title: string | null;
   image: string | null;
   seller_id: string | null;
@@ -74,7 +75,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
   const { rows } = await pool.query<RawCartRow>(
     `select c.artwork_id, c.curator_user_id, a.title, a."imageUrl" as image, a."userId" as seller_id,
             p."displayName" as seller_name, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified,
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified, ${SELLER_SAMPLE_SQL} as seller_sample,
             ${ownHoldSql("c.artwork_id")} as held_by,
             fac.consignment_id, fac.gallery_user_id, fac.commission_bps
      from cart_items c
@@ -90,7 +91,7 @@ export async function loadCart(buyerId: string, onlyArtworkId: string | null = n
       {
         artworkId: r.artwork_id,
         artwork: r.seller_id
-          ? { sellerId: r.seller_id, status: r.status ?? "", isPublic: Boolean(r.is_public), sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: Boolean(r.exhibition_locked), blocked: Boolean(r.blocked), sellerIdentityVerified: Boolean(r.seller_verified) }
+          ? { sellerId: r.seller_id, status: r.status ?? "", isPublic: Boolean(r.is_public), sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: Boolean(r.exhibition_locked), blocked: Boolean(r.blocked), sellerIdentityVerified: Boolean(r.seller_verified), sellerIsSample: Boolean(r.seller_sample) }
           : null,
       },
       buyerId
@@ -153,10 +154,10 @@ export async function addArtworksToCart(
   const result: AddResult = { added: 0, alreadyInCart: 0, skipped: [] };
   if (artworkIds.length === 0) return result;
   const { rows } = await pool.query<{
-    id: string; title: string; seller_id: string; status: string; is_public: boolean; seller_published: boolean | null; price: number | null; exhibition_locked: boolean; blocked: boolean; seller_verified: boolean;
+    id: string; title: string; seller_id: string; status: string; is_public: boolean; seller_published: boolean | null; price: number | null; exhibition_locked: boolean; blocked: boolean; seller_verified: boolean; seller_sample: boolean;
   }>(
     `select a.id, a.title, a."userId" as seller_id, a.status, a."isPublic" as is_public, p.published as seller_published, a.price_paise as price,
-            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified
+            ${EXHIBITION_LOCKED_SQL} as exhibition_locked, ${BLOCKED_SQL} as blocked, ${SELLER_VERIFIED_SQL} as seller_verified, ${SELLER_SAMPLE_SQL} as seller_sample
      from artworks a left join artist_profiles p on p."userId" = a."userId" where a.id = any($1::text[])`,
     [artworkIds]
   );
@@ -166,7 +167,7 @@ export async function addArtworksToCart(
     const issue = classifyCartRow(
       {
         artworkId,
-        artwork: r ? { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked, blocked: r.blocked, sellerIdentityVerified: r.seller_verified } : null,
+        artwork: r ? { sellerId: r.seller_id, status: r.status, isPublic: r.is_public, sellerPublished: Boolean(r.seller_published), pricePaise: r.price, exhibitionLocked: r.exhibition_locked, blocked: r.blocked, sellerIdentityVerified: r.seller_verified, sellerIsSample: r.seller_sample } : null,
       },
       buyerId
     );

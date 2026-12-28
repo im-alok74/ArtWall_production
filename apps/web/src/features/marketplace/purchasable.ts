@@ -1,3 +1,4 @@
+import { SAMPLE_WORK_MESSAGE } from "@/features/marketplace/sample-accounts";
 import { classifyCartRow, ISSUE_MESSAGES, type CartIssue } from "@/features/orders/cart-rules";
 
 /**
@@ -49,6 +50,8 @@ export interface PurchasableArtwork {
   exhibitionStatus: string;
   /** The seller's user.identity_verified (Bible §2: unverified artists cannot primary-sell). */
   sellerIdentityVerified: boolean;
+  /** A showcase sample work or seller (features/marketplace/sample-accounts.ts). */
+  sellerIsSample: boolean;
 }
 
 /** On exhibition, or on its way onto one: not for sale unless demand triggered it. */
@@ -67,6 +70,12 @@ export function purchasability(
   /** From the demand aggregate. The boolean only — never the score (§44). */
   thresholdCrossed = false
 ): Purchasability {
+  // A sample is never for sale, and saying so is more useful than any other
+  // reason: "purchasing is not open yet" would suggest it will be one day.
+  if (artwork.sellerIsSample) {
+    return { buyable: false, reason: "sample", message: SAMPLE_WORK_MESSAGE };
+  }
+
   if (!checkoutEnabled) {
     return {
       buyable: false,
@@ -100,6 +109,7 @@ export function purchasability(
         sellerPublished: true,
         pricePaise: artwork.pricePaise,
         sellerIdentityVerified: artwork.sellerIdentityVerified,
+        sellerIsSample: artwork.sellerIsSample,
       },
     },
     // No viewer: use a sentinel that can never equal a stored user id, so the

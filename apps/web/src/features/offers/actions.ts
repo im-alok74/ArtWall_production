@@ -10,6 +10,8 @@ import { getSessionUser } from "@/lib/session";
 import { enforcePolicy } from "@/features/orders/rate-limit";
 import { notBlocked } from "@/features/marketplace/not-blocked";
 import { purchasability } from "@/features/marketplace/purchasable";
+import { SAMPLE_WORK_MESSAGE } from "@/features/marketplace/sample-accounts";
+import { sampleArtwork } from "@/features/marketplace/sample-filter";
 import { notifyUser } from "@/features/physical-wall/notifications";
 import {
   attempt,
@@ -135,6 +137,7 @@ export async function makeOffer(input: {
         exhibitionStatus: artworks.exhibitionStatus,
         isPublic: artworks.isPublic,
         sellerIdentityVerified: user.identityVerified,
+        sellerIsSample: sampleArtwork,
       })
       .from(artworks)
       .innerJoin(user, eq(user.id, artworks.userId))
@@ -142,6 +145,8 @@ export async function makeOffer(input: {
       .limit(1);
 
     if (!work || !work.isPublic) throw new PreconditionError("That artwork is not available.");
+    // Before the price checks: a sample has a price only to look real.
+    if (work.sellerIsSample) throw new PreconditionError(SAMPLE_WORK_MESSAGE);
     if (work.ownerId === buyerId) throw new PreconditionError("You cannot offer on your own work.");
     if (work.pricePaise == null || work.pricePaise <= 0) {
       throw new PreconditionError("This work has no asking price, so it cannot take offers.");

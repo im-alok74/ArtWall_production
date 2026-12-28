@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import type { MarketplaceItem } from "@/features/marketplace/actions";
+import { SAMPLE_LABEL } from "@/features/marketplace/sample-accounts";
 import { formatINR } from "@/features/physical-wall/money";
 
 /**
@@ -43,7 +44,10 @@ export function ArtworkTile({
       </div>
       <div className="mt-3 wrap-anywhere">
         <h3 className="text-sm font-medium group-hover:underline">{item.title}</h3>
-        <p className="text-muted-foreground text-xs">{item.artistName}</p>
+        <p className="text-muted-foreground text-xs">
+          {item.artistName}
+          {item.isSample && <SampleChip />}
+        </p>
         <div className="mt-1 flex items-center gap-2 text-xs">
           {item.medium && <span className="text-muted-foreground">{item.medium}</span>}
           {item.pricePaise != null && (
@@ -77,12 +81,30 @@ export function ArtworkRow({ item }: { item: MarketplaceItem }) {
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium group-hover:underline">{item.title}</p>
-        <p className="text-muted-foreground truncate text-xs">{item.artistName}</p>
+        <p className="text-muted-foreground truncate text-xs">
+          {item.artistName}
+          {item.isSample && <SampleChip />}
+        </p>
       </div>
       {item.pricePaise != null && (
         <span className="shrink-0 text-xs font-medium">{formatINR(item.pricePaise)}</span>
       )}
     </Link>
+  );
+}
+
+/**
+ * Marks a showcase sample on a card, so a visitor never mistakes a
+ * demonstration artist for a real one (features/marketplace/sample-accounts.ts).
+ */
+function SampleChip() {
+  return (
+    <span
+      title="A sample artist that shows how ArtWall looks. Not for sale."
+      className="border-border ml-2 inline-block rounded border px-1.5 py-px text-[10px] tracking-wider uppercase"
+    >
+      {SAMPLE_LABEL}
+    </span>
   );
 }
 

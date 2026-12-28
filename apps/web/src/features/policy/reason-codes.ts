@@ -29,4 +29,5 @@ export const REASON_COPY: Record<ReasonCode, string> = {
   SLOT_MISMATCH: "The work is not on the slot this exhibition was scheduled for.",
   INSTALLATION_EVIDENCE_MISSING: "Installation photos or the checklist are missing.",
   SLOT_NOT_ELIGIBLE: "This wall slot cannot take an exhibition.",
+  SAMPLE_ACCOUNT: "This is a sample work that shows how ArtWall looks. It is not for sale.",
 };

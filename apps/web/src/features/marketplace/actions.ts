@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db/index";
 import { artworks, artistProfiles, artTags, coaCertificates, editions, user } from "@/lib/db/schema";
 import { notBlocked } from "@/features/marketplace/not-blocked";
+import { sampleArtwork } from "@/features/marketplace/sample-filter";
 import { COA_ISSUED_STATUSES } from "@/features/policy/trust";
 import { parseInput, readSafely } from "@/features/physical-wall/actions/shared";
 
@@ -60,6 +61,8 @@ export interface MarketplaceItem {
    * it. Carried on the list row for exactly that reason.
    */
   exhibitionStatus: string;
+  /** A showcase sample (features/marketplace/sample-accounts.ts): marked, and never offered for sale. */
+  isSample: boolean;
 }
 
 export interface MarketplacePage {
@@ -206,6 +209,7 @@ async function discover(filters: MarketplaceFilters): Promise<MarketplacePage> {
       artistName: artistProfiles.displayName,
       artistHandle: artistProfiles.handle,
       exhibitionStatus: artworks.exhibitionStatus,
+      isSample: sampleArtwork,
       sortValue: sql<string | null>`${key}::text`,
     })
     .from(artworks)
@@ -282,6 +286,8 @@ async function artworkDetail(id: string) {
       artistLocation: artistProfiles.location,
       /** Bible §2: an unverified artist cannot primary-sell, so Buy Now needs this. */
       sellerIdentityVerified: user.identityVerified,
+      /** A showcase sample: marked on the page and never for sale. */
+      sellerIsSample: sampleArtwork,
     })
     .from(artworks)
     .innerJoin(artistProfiles, eq(artworks.userId, artistProfiles.userId))

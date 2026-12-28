@@ -5,6 +5,7 @@ import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, pool } from "@/lib/db/index";
 import { artTags, artworkBlocks, artworks, coaCertificates, curatorPicks, mintCommitments, user } from "@/lib/db/schema";
 import type { TrustDimensions } from "@/features/policy/engine";
+import { isSampleArtworkId, isSampleEmail, SAMPLE_ARTWORK_SQL } from "@/features/marketplace/sample-accounts";
 import { computeBindingLevel, computeProvenanceLevel } from "@/features/policy/levels";
 
 // "failed" is a real, retryable state (a chain tx failed; mint-voucher's own
@@ -84,7 +85,11 @@ export async function loadTrustDimensions(artworkId: string): Promise<TrustDimen
   }
 
   const [ownerRows, boundTagRows, mintedRows, coaRows, pickRows, provenanceLevel, bindingLevel] = await Promise.all([
-    db.select({ identityVerified: user.identityVerified }).from(user).where(eq(user.id, artwork.userId)).limit(1),
+    db
+      .select({ identityVerified: user.identityVerified, email: user.email })
+      .from(user)
+      .where(eq(user.id, artwork.userId))
+      .limit(1),
     db
       .select({ id: artTags.id })
       .from(artTags)
@@ -107,8 +112,13 @@ export async function loadTrustDimensions(artworkId: string): Promise<TrustDimen
     computeBindingLevel(artworkId),
   ]);
 
+  // A showcase sample account never counts as identity verified, whatever its
+  // row says (features/marketplace/sample-accounts.ts): no document check ever
+  // happened, so no gate may treat it as one.
+  const sample = isSampleArtworkId(artworkId) || isSampleEmail(ownerRows[0]?.email);
+
   return {
-    identityVerified: ownerRows[0]?.identityVerified ?? false,
+    identityVerified: !sample && (ownerRows[0]?.identityVerified ?? false),
     physicalBindingVerified: boundTagRows.length > 0,
     blockchainAnchored: mintedRows.length > 0 || coaRows.some((r) => r.status === "minted"),
     coaIssued: coaRows.some((r) => (COA_ISSUED_STATUSES as readonly string[]).includes(r.status)),
@@ -156,6 +166,8 @@ export interface TrustDimensionLevels {
    *  verified, provenance >= P3 (0118; it read "COA issued" before). The staff
    *  block is not in the view; the engine checks it separately. */
   transactionEligible: boolean;
+  /** A showcase sample work or seller: shown as such, never as verified. */
+  isSample: boolean;
 }
 
 export async function loadTrustDimensionLevels(artworkId: string): Promise<TrustDimensionLevels> {
@@ -167,9 +179,11 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
     provenance_level: number;
     binding_level: number | null;
     transaction_eligible: boolean | null;
+    is_sample: boolean;
   }>(
     `select
        u.artist_verification_status,
+       ${SAMPLE_ARTWORK_SQL} as is_sample,
        -- Level and tier of live certificates only. The coa_level column keeps
        -- the progress a revoked row once reached (0046); it is not shown.
        (select max(c.coa_level) from coa_certificates c
@@ -190,13 +204,19 @@ export async function loadTrustDimensionLevels(artworkId: string): Promise<Trust
   );
 
   const row = rows[0];
+  // Showcase accounts seeded before seed-showcase.mjs stopped doing so are
+  // marked approved. A public panel must not repeat that: "Identity verified"
+  // means a real document check (Bible §3/§4), so a sample reads unverified
+  // and cannot be transaction eligible.
+  const isSample = row?.is_sample ?? false;
   return {
-    artistVerificationStatus: row?.artist_verification_status ?? "unverified",
+    artistVerificationStatus: isSample ? "unverified" : (row?.artist_verification_status ?? "unverified"),
     coaLevel: row?.coa_level ?? 0,
     coaTier: row?.coa_tier ?? 0,
     certificationPath: row?.certification_path ?? "lazy",
     provenanceLevel: row?.provenance_level ?? 0,
     bindingLevel: row?.binding_level ?? 0,
-    transactionEligible: row?.transaction_eligible ?? false,
+    transactionEligible: !isSample && (row?.transaction_eligible ?? false),
+    isSample,
   };
 }

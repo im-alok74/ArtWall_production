@@ -3,6 +3,7 @@ import { CloudinaryImage as Image } from "@/components/media/cloudinary-image";
 import Link from "next/link";
 import { ArrowUpRight, MapPin } from "lucide-react";
 
+import { SAMPLE_LABEL } from "@/features/marketplace/sample-accounts";
 import { getPublishedArtistProfiles } from "@/lib/artist-profiles";
 
 export const dynamic = "force-dynamic";
@@ -60,6 +61,14 @@ export default async function ArtistsPage() {
                     </h2>
                     <p className="text-muted-foreground mt-1 text-sm">
                       {artist.discipline ?? "ArtWall artist"}
+                      {artist.isSample && (
+                        <span
+                          title="A sample artist that shows how ArtWall looks. Not for sale."
+                          className="border-border ml-2 inline-block rounded border px-1.5 py-px text-[10px] tracking-wider uppercase"
+                        >
+                          {SAMPLE_LABEL}
+                        </span>
+                      )}
                     </p>
                   </div>
                 </div>

@@ -26,6 +26,7 @@ const ALL_REASON_CODES: ReasonCode[] = [
   "SLOT_MISMATCH",
   "INSTALLATION_EVIDENCE_MISSING",
   "SLOT_NOT_ELIGIBLE",
+  "SAMPLE_ACCOUNT",
 ];
 
 describe("REASON_COPY", () => {

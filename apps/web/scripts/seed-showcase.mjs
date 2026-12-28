@@ -482,11 +482,16 @@ async function seed() {
     // artists in the directory rarely share one.
     const avatar = pool_.avatars[hash(artist.key + "av") % pool_.avatars.length];
 
+    // Not identity verified: nobody passed a document check, and the public
+    // pages show "Identity verified" only for someone who did. The app also
+    // refuses to treat a showcase account as verified or to sell its work
+    // (src/features/marketplace/sample-accounts.ts), so rows seeded before this
+    // line changed are covered too.
     await sql`
       update "user"
       set name = ${artist.name}, role = 'artist', onboarding_persona = 'artist',
           "emailVerified" = true, "ageDeclaredAdult" = true,
-          identity_verified = true, artist_verification_status = 'approved',
+          identity_verified = false, artist_verification_status = 'unverified',
           "onboardedAt" = now(), "updatedAt" = now()
       where id = ${userId}
     `;

@@ -89,11 +89,17 @@ export function TrustPanel({ levels }: { levels: TrustDimensionLevels }) {
     <section className="border-hairline mt-8 rounded-lg border p-5">
       <h2 className="text-xs font-medium tracking-wider uppercase">Trust &amp; provenance</h2>
       <div className="mt-3">
+        {/* A showcase sample says so instead of any verification state: it is
+            not a person, so "not verified" would suggest it could become one. */}
         <Dimension
           label="Artist verification"
-          value={ARTIST_VERIFICATION_COPY[levels.artistVerificationStatus] ?? "Not verified"}
+          value={
+            levels.isSample
+              ? "Sample artist, not a real account"
+              : (ARTIST_VERIFICATION_COPY[levels.artistVerificationStatus] ?? "Not verified")
+          }
           detail="Identity confirmed by DigiLocker or manual review."
-          ok={levels.artistVerificationStatus === "approved"}
+          ok={!levels.isSample && levels.artistVerificationStatus === "approved"}
         />
         <Dimension
           label={`Certificate of Authenticity — COA-${levels.coaTier}`}
