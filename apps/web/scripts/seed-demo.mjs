@@ -71,6 +71,30 @@ async function createAuthUser({ email, password, name }) {
 }
 
 import { assertPurgeAllowed, resolveSeedTarget } from "./seed-guard.mjs";
+import {
+  NTAG424_KEY_PATTERN,
+  QR_SEED_PATTERN,
+  nfcSunQuery,
+  seedKeyReference,
+  seedNfcUid,
+  signArtTagQrToken,
+  signSlotQrToken,
+} from "./seed-tag-crypto.mjs";
+
+/**
+ * The keys the app verifies tags and QR codes with. `pnpm demo:up` passes the
+ * demo's own values; a manual run passes the target app's. When one is
+ * missing the rows that need it are still written, but they cannot verify, and
+ * the run says so (seedArtworks, seedSlotQrTokens).
+ */
+const TAG_KEYS = {
+  serverSecret: process.env.SERVER_SECRET || process.env.BETTER_AUTH_SECRET || "",
+  qrSeed: QR_SEED_PATTERN.test(process.env.QR_SIGNING_ED25519_SEED ?? "") ? process.env.QR_SIGNING_ED25519_SEED : "",
+  ntagKey: NTAG424_KEY_PATTERN.test(process.env.NTAG424_MASTER_KEY_KMS_REF ?? "") ? process.env.NTAG424_MASTER_KEY_KMS_REF : "",
+  appUrl: (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, ""),
+};
+/** Fixed so a re-run signs the same QR tag token (Ed25519 is deterministic). */
+const SEED_QR_ISSUED_AT = 1767225600; // 2026-01-01T00:00:00Z
 
 const PURGE = process.argv.includes("--purge");
 const { url, host } = resolveSeedTarget();
@@ -728,6 +752,32 @@ const ARTWORKS = [
 
 const SAMPLE_IMAGE = "https://res.cloudinary.com/demo/image/upload/w_1200/sample.jpg";
 
+/** Every tag seedArtworks wrote, for the scan links in SEED-CREDENTIALS.md. */
+const SEEDED_TAGS = [];
+let warnedUnsignedQrTag = false;
+
+/**
+ * What createTag would store for this tag (features/art-tags/actions.ts): an
+ * NFC tag gets a 14-hex chip UID and a KMS key reference; a QR tag's UID is
+ * the Ed25519 token itself, signed with QR_SIGNING_ED25519_SEED.
+ */
+function seedTagIdentity(tagType, key, tagId, artworkId) {
+  if (tagType === "nfc") {
+    return { tagType, tagUid: seedNfcUid(key), keyReference: seedKeyReference(key) };
+  }
+  if (TAG_KEYS.qrSeed) {
+    return { tagType, tagUid: signArtTagQrToken(tagId, artworkId, TAG_KEYS.qrSeed, SEED_QR_ISSUED_AT), keyReference: null };
+  }
+  if (!warnedUnsignedQrTag) {
+    warnedUnsignedQrTag = true;
+    console.warn(
+      "  ! QR_SIGNING_ED25519_SEED is not set: the seeded QR ArtTag is written unsigned and will not verify at /tag.\n" +
+        "    Pass the app's QR_SIGNING_ED25519_SEED (pnpm demo:up does) and re-run."
+    );
+  }
+  return { tagType, tagUid: `SEED-QR-${key.toUpperCase()}`, keyReference: null };
+}
+
 async function seedArtworks(users) {
   const byKey = Object.fromEntries(users.map((u) => [u.key, u]));
   const curatorRow = id("cur", "curator");
@@ -816,21 +866,25 @@ async function seedArtworks(users) {
 
     if (art.bind) {
       const tagId = id("tag", art.key);
+      const tag = seedTagIdentity(art.bind.tagType, art.key, tagId, artworkId);
+      // The counter is left alone on a re-run: lowering it would let an
+      // already-used scan link verify again (replay).
       await sql`
         insert into art_tags (
           id, artwork_id, tag_type, tag_uid, bound_by, bound_at, scan_count,
           key_reference, sun_counter_last_seen, binding_status, created_at
         ) values (
-          ${tagId}, ${artworkId}, ${art.bind.tagType},
-          ${`SEED-${art.bind.tagType.toUpperCase()}-${art.key.toUpperCase()}`},
+          ${tagId}, ${artworkId}, ${art.bind.tagType}, ${tag.tagUid},
           ${ownerId}, now(), ${art.bind.scanned ? 3 : 0},
-          ${art.bind.tagType === "nfc" ? `kms://seed/${art.key}` : null},
-          ${art.bind.tagType === "nfc" ? 3 : null},
+          ${tag.keyReference}, ${art.bind.tagType === "nfc" ? 3 : null},
           'bound', now()
         )
         on conflict (id) do update set
-          binding_status = 'bound', bound_at = now(), artwork_id = excluded.artwork_id
+          binding_status = 'bound', bound_at = now(), artwork_id = excluded.artwork_id,
+          tag_uid = excluded.tag_uid, key_reference = excluded.key_reference
       `;
+      const [stored] = await sql`select sun_counter_last_seen from art_tags where id = ${tagId}`;
+      SEEDED_TAGS.push({ ...tag, title: art.title, lastCounter: stored?.sun_counter_last_seen ?? 0 });
       if (art.bind.scanned) {
         // A scan row only ever exists after signature/SUN verification
         // succeeded, so its presence IS the crypto verification -> B3.
@@ -1021,15 +1075,36 @@ async function seedWallOS() {
  * rather than failing the whole seed: the constraint is the application's, and
  * it is not this script's business to bypass it. See docs/runbooks/SEED-DATA.md.
  */
+/** The slot QR codes seedSlotQrTokens wrote, for SEED-CREDENTIALS.md. */
+const SEEDED_SLOT_QRS = [];
+
 async function seedSlotQrTokens() {
+  if (!TAG_KEYS.serverSecret) {
+    console.warn(
+      "  ! SERVER_SECRET is not set: slot QR codes are written unsigned and will not open at /q until\n" +
+        "    a label is printed (that swaps in a signed code). Pass the app's SERVER_SECRET and re-run."
+    );
+  }
   let written = 0;
   for (const slot of SLOTS) {
+    // Signed exactly as physical-wall/qr.ts mints a token, so /q accepts it.
+    // The id keeps the seed_ prefix the purge matches on.
+    const tokenId = id("qr", "slot", slot.key);
+    const token = TAG_KEYS.serverSecret ? signSlotQrToken(tokenId, TAG_KEYS.serverSecret) : tokenId;
     try {
+      // A code from an earlier run (unsigned, or signed with another secret)
+      // is retired the way ensureSlotQrToken retires one, never deleted.
+      await sql`
+        update pw_qr_tokens set revoked_at = now()
+        where subject_type = 'slot' and subject_id = ${id("slot", slot.key)}
+          and token like ${tokenId + "%"} and token <> ${token} and revoked_at is null
+      `;
       await sql`
         insert into pw_qr_tokens (token, subject_type, subject_id, issued_at, expires_at, revoked_at)
-        values (${id("qr", "slot", slot.key)}, 'slot', ${id("slot", slot.key)}, now(), null, null)
+        values (${token}, 'slot', ${id("slot", slot.key)}, now(), null, null)
         on conflict (token) do update set revoked_at = null, expires_at = null
       `;
+      SEEDED_SLOT_QRS.push({ label: slot.label, token, signed: Boolean(TAG_KEYS.serverSecret) });
       written += 1;
     } catch (error) {
       if (error.code === "23514") {
@@ -1336,6 +1411,43 @@ async function seedOrders(users) {
 
 /* ── Credentials file ─────────────────────────────────────────────────────── */
 
+/**
+ * Links that open the seeded codes the way a phone would. An NFC chip appends
+ * a fresh picc_data/cmac on every tap; with no chip on a laptop, these are
+ * that same message at the next few read counters. Each one verifies once,
+ * in order, because the app refuses a counter it has already seen.
+ */
+function scanLinksSection() {
+  const lines = [];
+  for (const qr of SEEDED_SLOT_QRS) {
+    lines.push(
+      qr.signed
+        ? `- Slot ${qr.label} QR: ${TAG_KEYS.appUrl}/q/${qr.token}`
+        : `- Slot ${qr.label} QR: unsigned (no SERVER_SECRET), print its label first`
+    );
+  }
+  for (const tag of SEEDED_TAGS) {
+    if (tag.tagType === "qr") {
+      lines.push(
+        TAG_KEYS.qrSeed
+          ? `- "${tag.title}" QR ArtTag: ${TAG_KEYS.appUrl}/tag/${tag.tagUid}`
+          : `- "${tag.title}" QR ArtTag: unsigned (no QR_SIGNING_ED25519_SEED), will not verify`
+      );
+      continue;
+    }
+    if (!TAG_KEYS.ntagKey) {
+      lines.push(`- "${tag.title}" NFC tag ${tag.tagUid}: no NTAG424_MASTER_KEY_KMS_REF given, no scan links`);
+      continue;
+    }
+    lines.push(`- "${tag.title}" NFC tag ${tag.tagUid}, one-time taps in order:`);
+    for (let counter = tag.lastCounter + 1; counter <= tag.lastCounter + 5; counter += 1) {
+      const sun = nfcSunQuery({ masterKeyHex: TAG_KEYS.ntagKey, keyReference: tag.keyReference, uidHex: tag.tagUid, counter });
+      lines.push(`  - ${TAG_KEYS.appUrl}/tag/${tag.tagUid}?picc_data=${sun.piccData}&cmac=${sun.cmac}`);
+    }
+  }
+  return lines.length > 0 ? lines.join("\n") : "- none seeded";
+}
+
 async function writeCredentials(credentials, targetHost) {
   const rows = credentials.map((c) => {
     const roleLabel = c.adminRole
@@ -1383,6 +1495,10 @@ ${ARTWORKS.filter((a) => a.path > 0)
   Never surface the number publicly — qualitative bands only.
 - Slot QR tokens are slot-bound, never artwork-bound (Rule 22, Invariant 12).
 - Slot A3 is deliberately EMPTY and still carries an active QR (Rule 21).
+
+## Scan links
+
+${scanLinksSection()}
 `;
 
   // apps/web/scripts -> repo root

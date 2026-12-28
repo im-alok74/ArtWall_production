@@ -17,6 +17,7 @@ import { join } from "node:path";
 
 import { ENV_FILE, ROOT, STATE_DIR, fail, has, log, readEnvFile, run } from "./lib.mjs";
 import { ensureChain } from "./chain.mjs";
+import { NTAG424_KEY_PATTERN, QR_SEED_PATTERN } from "../../apps/web/scripts/seed-tag-crypto.mjs";
 
 const PROD = process.argv.includes("--prod");
 const FORCE_BUILD = process.argv.includes("--rebuild");
@@ -28,6 +29,11 @@ const SERVE_HEAP_MB = process.env.DEMO_SERVE_HEAP_MB ?? "1024";
 
 const env = readEnvFile(ENV_FILE);
 if (!env.CRON_SECRET) fail("apps/web/.env.development.local is missing. Run `pnpm demo:up` first.");
+// A demo env from before these keys were written would start fine and then
+// show "not found" for every NFC scan, so stop here instead.
+if (!NTAG424_KEY_PATTERN.test(env.NTAG424_MASTER_KEY_KMS_REF ?? "") || !QR_SEED_PATTERN.test(env.QR_SIGNING_ED25519_SEED ?? "")) {
+  fail("the demo env has no valid NTAG424_MASTER_KEY_KMS_REF or QR_SIGNING_ED25519_SEED. Run `pnpm demo:up` again to write them.");
+}
 
 const shell = process.platform === "win32";
 

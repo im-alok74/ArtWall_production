@@ -33,6 +33,7 @@ import {
   writeEnvFile,
 } from "./lib.mjs";
 import { deployContracts, ensureChain } from "./chain.mjs";
+import { demoTagSecrets } from "../../apps/web/scripts/seed-tag-crypto.mjs";
 
 async function main() {
   mkdirSync(STATE_DIR, { recursive: true });
@@ -80,6 +81,11 @@ async function main() {
   }
   const keep = (k) => previous[k] || undefined;
   const isTestRazorpay = (realEnv.RAZORPAY_KEY_ID ?? "").startsWith("rzp_test_");
+  // ArtTag secrets (kms.ts, qr-signing.ts). Without the NTAG424 master key
+  // every NFC scan fails its key lookup and shows "not found". Fresh demo-only
+  // values, written to this file and nowhere else; a well-formed value from the
+  // last run is kept so the tags and QR codes seeded then still verify.
+  const tagSecrets = demoTagSecrets(previous);
   const env = {
     // Database + sign-in: the local Supabase only.
     DATABASE_URL: dbUrl,
@@ -91,7 +97,8 @@ async function main() {
     NEXT_PUBLIC_SITE_URL: "http://localhost:3000",
     SERVER_SECRET: keep("SERVER_SECRET") ?? randomBytes(32).toString("base64"),
     CRON_SECRET: keep("CRON_SECRET") ?? randomBytes(24).toString("hex"),
-    QR_SIGNING_ED25519_SEED: keep("QR_SIGNING_ED25519_SEED") ?? randomBytes(32).toString("hex"),
+    QR_SIGNING_ED25519_SEED: tagSecrets.QR_SIGNING_ED25519_SEED,
+    NTAG424_MASTER_KEY_KMS_REF: tagSecrets.NTAG424_MASTER_KEY_KMS_REF,
     PHYSICAL_WALL_ENABLED: "true",
     MARKETPLACE_CHECKOUT_ENABLED: "true",
     // Chain: the local Anvil and its public dev accounts only.
@@ -136,6 +143,12 @@ async function main() {
     SEED_DATABASE_URL: dbUrl,
     NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
     SUPABASE_SERVICE_ROLE_KEY: serviceKey,
+    // The seed signs slot QR codes and ArtTags with the same keys the app
+    // verifies them with (seed-tag-crypto.mjs).
+    SERVER_SECRET: env.SERVER_SECRET,
+    QR_SIGNING_ED25519_SEED: env.QR_SIGNING_ED25519_SEED,
+    NTAG424_MASTER_KEY_KMS_REF: env.NTAG424_MASTER_KEY_KMS_REF,
+    NEXT_PUBLIC_APP_URL: env.NEXT_PUBLIC_APP_URL,
   };
   run("node", ["apps/web/scripts/seed-demo.mjs"], { env: seedEnv });
   run("node", ["apps/web/scripts/seed-virtual-wall.mjs"], { env: seedEnv });

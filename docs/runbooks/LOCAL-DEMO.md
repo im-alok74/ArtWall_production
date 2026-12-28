@@ -43,7 +43,9 @@ Next reads it and it overrides `apps/web/.env`; under `demo:start` the script
 passes the same values to the build and the server as environment variables,
 which also win over `.env`. It points the database and sign-in at the local Supabase, the
 chain at Anvil, and blanks Pinata, Resend, Upstash and any non-test Razorpay
-key. **Cloudinary is not overridden**: artwork images you upload during the
+key. It also holds demo-only ArtTag keys (`NTAG424_MASTER_KEY_KMS_REF`,
+`QR_SIGNING_ED25519_SEED`), generated on the first `demo:up` and kept after
+that; `demo:start` refuses to run without them. **Cloudinary is not overridden**: artwork images you upload during the
 demo go to the Cloudinary account in your `.env`. `pnpm demo:reset` deletes
 the file; your own `.env` is never edited.
 
@@ -139,6 +141,7 @@ Sign in as `artist.a4@artwall.test` (or sign up a new account and choose
 | Link wallet | `/studio/certificates` top panel | Connect the artist test wallet, sign the message | Wallet stored on the profile |
 | Mint the certificate *(branch fix/mint-from-studio)* | same card | Prepare to mint on-chain, then Mint, approve in the wallet | **On-chain:** `ArtwallCOA` mints an ERC-721 to the artist wallet (tokenURI carries the metadata). Card shows "Anchored on Local test chain (Anvil)". The work now counts as blockchain anchored |
 | Tag (QR) | `/studio/tags` | Create tag, bind to the work, print the QR | Scanning `/tag/<uid>` opens the artwork |
+| Tag (NFC, no chip) | Scan links in `SEED-CREDENTIALS.md` | Open the seeded NFC tag's links in order | Each link is the message a real NTAG424 tap sends, so the scan verifies and opens the work. Each one works once (the tag refuses a read counter it has seen); re-run `pnpm demo:up` for fresh ones |
 | Exhibition, online *(branch fix/studio-exhibition-kind-and-end)* | `/studio/exhibitions` | Kind: Online, add works, Publish | Public on `/exhibitions` |
 | Exhibition, physical | same | Kind: On a physical wall, add works, Submit for venue review | There is no Publish button for a physical show: it goes live only through venue review and a wall slot *(branch feat/exhibition-review-queue)*. Submit checks every work is identity-verified, tag-bound and anchored (Bible rules 17-18); the card says what is missing. For the demo, `seed_art_path4` and `seed_art_path5` (artist.a4) pass. Then continue under Exhibition approval below |
 | End exhibition *(same branch)* | same | End exhibition | Works come off display and can be sold again |
@@ -164,7 +167,7 @@ Sign in as `buyer.first@artwall.test`.
 | Register a venue *(branch feat/venue-owner)* | any signed-in user (sign up a new one to show it fresh) | `/walls` > List your walls, or `/venue/register` | Business, venue, kind of place, city, plan (Basic free, Pro, Enterprise). They become the Venue Owner; the venue starts unlisted |
 | Owner dashboard *(same branch)* | the new owner | `/venue/<id>` (from `/venue`) | Plan and counts, Add wall, Add slot per wall, what is live on each slot, and Your team: add a Wall Manager or Wall Consultant by email |
 | Build the venue tree | admin.wallnetwork | `/physical-wall/admin/wallos` | Organization > venue > building > floor > room > wall > slot |
-| Print a slot QR label *(branch feat/slot-qr)* | admin.wallnetwork | same page, a slot > QR label | Printable label for that slot; it never expires, so it stays on the wall between shows. The seed's own slot codes are unsigned, so open the label page before scanning: it swaps in a signed code |
+| Print a slot QR label *(branch feat/slot-qr)* | admin.wallnetwork | same page, a slot > QR label | Printable label for that slot; it never expires, so it stays on the wall between shows. The seeded slots already carry signed codes; their `/q/` links are under Scan links in `SEED-CREDENTIALS.md` |
 | Grant a Wall Manager *(branch feat/wall-manager-grant)* | admin.wallnetwork | same page, pick a venue > Venue team | Grant by email; the manager gets that venue only |
 | Run the venue | wall.manager | `/wall-manager` | Venue details, listing on `/walls`, wall sizes, slot prices |
 | Book a wall slot | any artist | `/physical-wall/book` | Reserve, then pay at `/physical-wall/bookings` (or an admin marks it paid at `/physical-wall/admin/bookings`) |
