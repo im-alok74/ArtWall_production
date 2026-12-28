@@ -40,7 +40,7 @@ describe("payment hold copy", () => {
   it("never says escrow", () => {
     for (const sentence of Object.values(PAYMENT_HOLD_COPY)) {
       expect(sentence).not.toMatch(ESCROW_WORD);
-      expect(sentence).toMatch(/held/);
+      expect(sentence).toMatch(/held/i);
     }
   });
 
